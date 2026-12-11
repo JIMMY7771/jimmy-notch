@@ -6,7 +6,7 @@ import "components"
 ApplicationWindow {
     id: root
     visible: true
-    width: 560
+    width: 600
     height: 410
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
