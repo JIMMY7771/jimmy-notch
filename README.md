@@ -47,6 +47,16 @@ What it does automatically:
 2. Installs to `%LOCALAPPDATA%\JimmyNotch` and adds a Start Menu shortcut.
 3. Launches **Jimmy Notch** immediately — hover the top-center pill or press **`Alt + Space`** from any app!
 
+#### Uninstall
+
+Open **PowerShell** and paste:
+
+```powershell
+irm https://github.com/JIMMY7771/jimmy-notch/releases/latest/download/uninstall.ps1 | iex
+```
+
+It closes the app, removes the startup entry, the Start Menu shortcut, `%LOCALAPPDATA%\JimmyNotch` (the program) and `%APPDATA%\JimmyNotch` (your settings, API key and memory).
+
 <details>
 <summary>Windows manual / developer install (from source)</summary>
 

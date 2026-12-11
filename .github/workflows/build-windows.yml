@@ -57,13 +57,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "latest"
-          $cmd = "irm https://github.com/${{ github.repository }}/releases/latest/download/install.ps1 | iex"
-          $notes = "Standalone Windows 11 build (no Python required). Run in PowerShell:`n`n    $cmd"
+          $base = "https://github.com/${{ github.repository }}/releases/latest/download"
+          $cmd = "irm $base/install.ps1 | iex"
+          $notes = "Standalone Windows 11 build (no Python required).`n`nInstall (PowerShell):`n`n    $cmd`n`nUninstall (PowerShell):`n`n    irm $base/uninstall.ps1 | iex"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag JimmyNotch-Windows.zip release\install.ps1 --clobber
+            gh release upload $tag JimmyNotch-Windows.zip release\install.ps1 uninstall.ps1 --clobber
           } else {
-            gh release create $tag JimmyNotch-Windows.zip release\install.ps1 `
+            gh release create $tag JimmyNotch-Windows.zip release\install.ps1 uninstall.ps1 `
               --title "Jimmy Notch Windows (Latest)" `
               --notes $notes
           }
