@@ -15,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -70,8 +71,18 @@ class MemoryStore:
         conn.row_factory = sqlite3.Row
         return conn
 
+    @contextmanager
+    def _conn(self):
+        # `with sqlite3.connect(...)` commits but never closes; Windows can't delete an open file.
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with self._conn() as conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS turns (
@@ -101,25 +112,25 @@ class MemoryStore:
         clean = redact_secrets(content).strip()[:4000]
         if not clean:
             return
-        with self._connect() as conn:
+        with self._conn() as conn:
             conn.execute("INSERT INTO turns(ts, role, content) VALUES (?, ?, ?)", (time.time(), role, clean))
 
     def recent_turns(self, limit: int = 8) -> list[dict[str, str]]:
-        with self._connect() as conn:
+        with self._conn() as conn:
             rows = conn.execute(
                 "SELECT role, content FROM turns ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
         return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
     def clear_turns(self) -> None:
-        with self._connect() as conn:
+        with self._conn() as conn:
             conn.execute("DELETE FROM turns")
 
     def save_note(self, fact: str) -> None:
         clean = redact_secrets(fact).strip()[:1000]
         if not clean:
             return
-        with self._connect() as conn:
+        with self._conn() as conn:
             conn.execute("INSERT INTO notes(ts, fact) VALUES (?, ?)", (time.time(), clean))
 
     def search_notes(self, query: str, limit: int = 4) -> list[str]:
@@ -129,7 +140,7 @@ class MemoryStore:
             return []
         fts_q = " OR ".join(f'"{t}"*' for t in tokens)
         try:
-            with self._connect() as conn:
+            with self._conn() as conn:
                 rows = conn.execute(
                     "SELECT n.fact FROM notes_fts f JOIN notes n ON n.id = f.rowid "
                     "WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
