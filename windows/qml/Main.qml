@@ -19,6 +19,12 @@ ApplicationWindow {
     property color peekAccent: "#4ade80"
     property int tabIndex: 0
 
+    // Same accent logic as the Linux shell: peek wins, then media/charging.
+    readonly property color accentColor: root.peekVisible
+        ? root.peekAccent
+        : (root.media.playing ? "#38BDF8" : (root.hud.plugged ? "#4ADE80" : "#A78BFA"))
+    readonly property real accentStrength: root.expanded ? 0.55 : (root.peekVisible ? 0.75 : 0.0)
+
     readonly property var hud: {
         try { return JSON.parse(backend.hudJson); } catch (e) { return {}; }
     }
@@ -44,8 +50,14 @@ ApplicationWindow {
     }
 
     function syncMask() {
-        var nx = Math.round((root.width - notch.width) / 2);
-        backend.updateHitRegion(nx, 0, Math.round(notch.width), Math.round(notch.height), root.expanded);
+        // The shader frame paints a soft shadow around the notch, so the clickable
+        // region includes that padding (earR + 18 on the sides, 18 below).
+        var padX = 30;
+        var padBot = 18;
+        var nx = Math.round((root.width - notch.width) / 2) - padX;
+        backend.updateHitRegion(Math.max(0, nx), 0,
+                                Math.round(notch.width + padX * 2),
+                                Math.round(notch.height + padBot), root.expanded);
     }
 
     function openExpanded(idx) {
@@ -121,7 +133,6 @@ ApplicationWindow {
         width: root.targetWidth
         height: root.targetHeight
         opacity: (backend.fullscreenHidden && !root.expanded) ? 0.0 : 1.0
-        clip: true
 
         Behavior on width {
             NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
@@ -136,28 +147,15 @@ ApplicationWindow {
         onWidthChanged: root.syncMask()
         onHeightChanged: root.syncMask()
 
-        // Top-flush obsidian background with rounded bottom corners
-        Rectangle {
-            id: bg
+        // GPU liquid-glass notch: same GLSL shader as the Linux build
+        NotchFrame {
+            id: frame
             anchors.fill: parent
-            anchors.topMargin: -14
-            radius: root.expanded ? 22 : 17
-            color: "#08090D"
-            border.width: 1
-            border.color: root.peekVisible ? Qt.rgba(root.peekAccent.r, root.peekAccent.g, root.peekAccent.b, 0.55) : "#222733"
-
-            Behavior on radius { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 180 } }
-        }
-
-        // Subtle top rim highlight
-        Rectangle {
-            anchors.bottom: parent.bottom
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width * 0.45
-            height: 1
-            color: root.peekVisible ? root.peekAccent : "#334155"
-            opacity: 0.45
+            cornerRadius: root.expanded ? 22 : 17
+            earRadius: 12
+            accentTint: root.accentColor
+            accentStrength: root.accentStrength
+            pureBlack: !root.expanded && !root.peekVisible
         }
 
         HoverHandler {

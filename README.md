@@ -112,7 +112,7 @@ bind = SUPER, H, exec, qs ipc -c jimmy call notch openPage hub
 
 | Feature | Linux (`linux/` · Quickshell) | Windows (`windows/` · PySide6 Qt6) |
 | :--- | :---: | :---: |
-| Obsidian Dynamic Notch + Peek Pills | Yes (GLSL shader) | Yes (Click-through `setMask`) |
+| Obsidian Dynamic Notch + Peek Pills | Yes (GLSL shader) | Yes (same GLSL shader + click-through `setMask`) |
 | Fullscreen Auto-Hide (Games / Video) | Yes (Hyprland) | Yes (Win32 `GetForegroundWindow`) |
 | Music Now-Playing & Controls | MPRIS / PipeWire / Spotify + Lyrics | Windows SMTC (`winrt`) + Media Keys |
 | AI Assistant + SQLite FTS5 Memory | Multi-engine Router + Vision + Voice | OpenAI-compatible + `/remember` |
