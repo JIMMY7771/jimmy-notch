@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build & packaging
+build/
+dist/
+*.spec
+*.zip
+
+# Secrets & local runtime data
+.env
+.env.*
+*.session
+*.session-journal
+credentials.json
+token.json
+gmail.json
+agy_accounts.json
+whatsapp_api.json
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.bak
+*.bak.*
+backups/
+auth/
+node_modules/
+.DS_Store

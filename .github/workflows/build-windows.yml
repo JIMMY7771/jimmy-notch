@@ -1,0 +1,68 @@
+name: Build & Release Windows Executable
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build standalone JimmyNotch.exe
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name "JimmyNotch" `
+            --add-data "qml;qml" `
+            --hidden-import "pycaw.pycaw" `
+            --hidden-import "comtypes.stream" `
+            --hidden-import "winrt.windows.media.control" `
+            main.py
+          Compress-Archive -Path dist\JimmyNotch\* -DestinationPath JimmyNotch-Windows.zip -Force
+          (Get-Content install.ps1 -Raw).Replace("__GITHUB_REPOSITORY__", "${{ github.repository }}") |
+            Set-Content -Path install-release.ps1 -Encoding UTF8
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JimmyNotch-Windows
+          path: windows/JimmyNotch-Windows.zip
+
+      - name: Publish GitHub Release (latest)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "latest"
+          $cmd = "irm https://github.com/${{ github.repository }}/releases/latest/download/install.ps1 | iex"
+          $notes = "Standalone Windows 11 build (no Python required). Run in PowerShell:`n`n    $cmd"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag JimmyNotch-Windows.zip "install-release.ps1#install.ps1" --clobber
+          } else {
+            gh release create $tag JimmyNotch-Windows.zip "install-release.ps1#install.ps1" `
+              --title "Jimmy Notch Windows (Latest)" `
+              --notes $notes
+          }

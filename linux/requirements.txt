@@ -1,0 +1,7 @@
+# Core Python dependencies for Jimmy Notch
+Pillow>=10.0.0
+keyring>=24.0.0
+
+# Optional CLI / voice / media tools (install via pip or system package manager):
+# edge-tts
+# yt-dlp

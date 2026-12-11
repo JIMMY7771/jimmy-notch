@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="ocOuter" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#B8BBC4"/>
+    </linearGradient>
+    <linearGradient id="ocInner" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#767A86"/>
+      <stop offset="100%" stop-color="#4B4F59"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Pure transparent-background floating OpenCode monochrome nested-O (ZERO box!) -->
+  <path fill="url(#ocOuter)" fill-rule="evenodd"
+        d="M 46 28 H 210 V 228 H 46 Z M 82 64 V 192 H 174 V 64 Z"/>
+  <rect x="82" y="128" width="92" height="64" fill="url(#ocInner)"/>
+</svg>
