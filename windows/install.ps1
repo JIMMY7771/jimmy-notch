@@ -4,8 +4,9 @@
 $ErrorActionPreference = "Stop"
 
 $Repo = if ($env:JIMMY_REPO) { $env:JIMMY_REPO } else { "__GITHUB_REPOSITORY__" }
-if ($Repo -eq "__GITHUB_REPOSITORY__" -or $Repo -notmatch "/") {
-    Write-Host "Set `$env:JIMMY_REPO = 'your-user/jimmy-notch-windows' first, or run install.ps1 from GitHub Releases." -ForegroundColor Yellow
+# The release build bakes in "owner/repo" here, so only validate the shape.
+if ($Repo -notmatch "^[^/\s]+/[^/\s]+$") {
+    Write-Host "Set `$env:JIMMY_REPO = 'owner/repo' first, or run install.ps1 from GitHub Releases." -ForegroundColor Yellow
     exit 1
 }
 
