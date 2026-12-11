@@ -15,6 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import QAbstractNativeEventFilter, QMetaObject, Qt, QUrl
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from backend.bridge import NotchBackend
@@ -79,6 +80,10 @@ def _position_top_center(window, app: QApplication) -> None:
 
 
 def main() -> int:
+    # Must run before the first window exists, otherwise the transparent
+    # ApplicationWindow paints an opaque black box around the rounded notch.
+    QQuickWindow.setDefaultAlphaBuffer(True)
+
     app = QApplication(sys.argv)
     app.setApplicationName("Jimmy Notch")
     app.setQuitOnLastWindowClosed(False)
