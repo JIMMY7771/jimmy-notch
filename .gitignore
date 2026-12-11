@@ -30,3 +30,6 @@ backups/
 auth/
 node_modules/
 .DS_Store
+
+# CI-only rendered installer
+release/

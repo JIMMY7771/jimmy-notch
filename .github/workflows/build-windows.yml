@@ -41,8 +41,9 @@ jobs:
             --hidden-import "winrt.windows.media.control" `
             main.py
           Compress-Archive -Path dist\JimmyNotch\* -DestinationPath JimmyNotch-Windows.zip -Force
+          New-Item -ItemType Directory -Path release -Force | Out-Null
           (Get-Content install.ps1 -Raw).Replace("__GITHUB_REPOSITORY__", "${{ github.repository }}") |
-            Set-Content -Path install-release.ps1 -Encoding UTF8
+            Set-Content -Path release\install.ps1 -Encoding UTF8
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
@@ -60,9 +61,9 @@ jobs:
           $notes = "Standalone Windows 11 build (no Python required). Run in PowerShell:`n`n    $cmd"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag JimmyNotch-Windows.zip "install-release.ps1#install.ps1" --clobber
+            gh release upload $tag JimmyNotch-Windows.zip release\install.ps1 --clobber
           } else {
-            gh release create $tag JimmyNotch-Windows.zip "install-release.ps1#install.ps1" `
+            gh release create $tag JimmyNotch-Windows.zip release\install.ps1 `
               --title "Jimmy Notch Windows (Latest)" `
               --notes $notes
           }
