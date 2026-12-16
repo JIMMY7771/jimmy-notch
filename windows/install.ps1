@@ -52,6 +52,13 @@ try {
     # Shortcut creation is optional
 }
 
+# Register auto-start on Windows login (can be toggled anytime inside Control Hub)
+try {
+    $RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+    Set-ItemProperty -Path $RunKey -Name "JimmyNotch" -Value "`"$ExePath`"" -ErrorAction SilentlyContinue
+} catch {
+}
+
 Write-Host "[4/4] Launching JimmyNotch..." -ForegroundColor Green
 Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir
 Write-Host "Done! Hover the top-center pill or press Alt+Space to toggle Jimmy Notch." -ForegroundColor Green

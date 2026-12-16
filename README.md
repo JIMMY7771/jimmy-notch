@@ -43,9 +43,9 @@ irm https://github.com/JIMMY7771/jimmy-notch/releases/latest/download/install.ps
 ```
 
 What it does automatically:
-1. Downloads the standalone `JimmyNotch-Windows.zip` (Python + Qt6 bundled inside `JimmyNotch.exe`).
-2. Installs to `%LOCALAPPDATA%\JimmyNotch` and adds a Start Menu shortcut.
-3. Launches **Jimmy Notch** immediately — hover the top-center pill or press **`Alt + Space`** from any app!
+1. Downloads the standalone `JimmyNotch-Windows.zip` (Python + Qt6 + shaders bundled inside `JimmyNotch.exe`).
+2. Installs to `%LOCALAPPDATA%\JimmyNotch`, adds a Start Menu shortcut, and enables auto-start on Windows login.
+3. Auto-detects your city for live Prayer Times & Weather and launches **Jimmy Notch** immediately — hover the top-center pill or press **`Alt + Space`** from any app!
 
 #### Uninstall
 
@@ -108,34 +108,40 @@ bind = SUPER, H, exec, qs ipc -c jimmy call notch openPage hub
 
 ---
 
-## Feature Matrix
+## Feature Matrix (100% Linux & Windows Parity — All 14 Pages)
 
 | Feature | Linux (`linux/` · Quickshell) | Windows (`windows/` · PySide6 Qt6) |
 | :--- | :---: | :---: |
-| Obsidian Dynamic Notch + Peek Pills | Yes (GLSL shader) | Yes (same GLSL shader + click-through `setMask`) |
+| Obsidian Dynamic Notch + Peek Pills + Mascot Eyes | Yes (GLSL shader + cursor gaze) | Yes (identical GLSL `.qsb` shader + cursor gaze + `setMask`) |
 | Fullscreen Auto-Hide (Games / Video) | Yes (Hyprland) | Yes (Win32 `GetForegroundWindow`) |
-| Music Now-Playing & Controls | MPRIS / PipeWire / Spotify + Lyrics | Windows SMTC (`winrt`) + Media Keys |
-| AI Assistant + SQLite FTS5 Memory | Multi-engine Router + Vision + Voice | OpenAI-compatible + `/remember` |
-| System Monitor (CPU / RAM / Disk / Bat) | Live rings + sparklines + Cleaner | Live cards + PowerShell terminal |
-| Control Hub (Vol / Wi-Fi / Awake / Shot) | `wpctl`, `nmcli`, `grim`, Bluetooth | `pycaw`, WMI Brightness, `SetThreadExecutionState` |
-| Prayer Times & Weather | Aladhan + Open-Meteo | Aladhan + Open-Meteo |
-| Embedded Terminal | `term_pty.py` (PTY) | Quick PowerShell runner |
-| Extra Modules | Social (Gmail/WA/TG), Stocks, Agents, AlienFX | System Tray, `Alt+Space`, Auto-Start Registry |
+| Music Now-Playing, Synced Lyrics & Search | MPRIS / PipeWire + LRCLIB + Search | Windows SMTC (`winrt`) + LRCLIB + iTunes/YT Music |
+| AI Assistant + Multi-Account + SQLite FTS5 Memory | Gemini / Claude / OpenAI + Vision + Voice | Gemini (`AIza...`), OpenAI, Groq, OpenRouter, Local Ollama |
+| System Monitor (CPU / RAM / Cleaner / Apps) | Live rings + RAM trim + Cleaner + Apps | Live rings + Win32 `EmptyWorkingSet` + Cleaner + Registry Apps |
+| Control Hub & PhoneDrop | `wpctl`, `nmcli`, Bluetooth, LAN Drop | `pycaw`, `netsh`, WMI Brightness, Awake, LAN PhoneDrop |
+| Prayer Times & Weather (Worldwide Cities) | Aladhan + Open-Meteo | Auto-detected city + Worldwide City Search (Aladhan + Open-Meteo) |
+| Social Inbox (Multi-Account Gmail) | Gmail IMAP/SMTP + WA/TG bridges | Native multi-account Gmail IMAP/SMTP inbox & reply + PIN lock |
+| Stocks, Gold CFD, Calendar, Agents, AlienFX | Live charts, Agenda, HUD | Identical live charts, Agenda, Coding Agents & AlienFX HUD |
+| Embedded Terminal (Termi-Notch) | `term_pty.py` (PTY) | Interactive PowerShell / CMD session inside the Notch |
 
 ---
 
-## AI Configuration (Optional)
+## Connect Your Own Accounts (Zero Code Needed)
 
-Both versions keep secrets **outside** the repository:
+Every user's accounts and credentials are stored **locally on their own PC** outside the repository (`%APPDATA%\JimmyNotch\` on Windows, `~/.local/share/jimmy/` on Linux — never committed to Git):
 
-- **Linux**: `~/.local/share/jimmy/.env` (auto-enforced `0600`)
-- **Windows**: `%APPDATA%\JimmyNotch\.env`
-
-```env
-JIMMY_API_URL=https://api.openai.com/v1/chat/completions
-JIMMY_API_KEY=sk-your-api-key-here
-JIMMY_MODEL=gpt-4o-mini
-```
+1. **AI Accounts (Google Gemini, OpenAI, Groq, OpenRouter, or Local Ollama)**:
+   - Open the **Ask AI** page and click the **Account** icon (`+ Add`), **or** right-click the **Jimmy Notch System Tray icon → `AI Accounts / API Key...`**, **or** type `/key YOUR_API_KEY` directly in chat.
+   - Provider is auto-detected from your key prefix:
+     - `AIza...` → **Google Gemini** (`gemini-2.5-flash`, free key at [aistudio.google.com](https://aistudio.google.com))
+     - `sk-...` → **OpenAI** (`gpt-4o-mini`)
+     - `gsk_...` → **Groq** (`llama-3.3-70b-versatile`)
+     - `sk-or-...` → **OpenRouter** (`google/gemini-2.5-flash`)
+     - `ollama` → **Local Ollama** (`http://127.0.0.1:11434`, no key required)
+   - You can add multiple accounts and switch between them in one click.
+2. **Gmail Multi-Account Inbox & Reply**:
+   - Open the **Social** page → **Gmail** tab → sign in with your Gmail address and a [Google 16-character App Password](https://myaccount.google.com/apppasswords). Add and switch between multiple Gmail accounts anytime.
+3. **Prayer Times & Weather City**:
+   - Auto-detects your city on first launch; click the **Location** pin on the **Prayer** page and pick a preset or type **any city worldwide + Enter** to update both Prayer Times and Weather.
 
 ---
 

@@ -1,0 +1,5 @@
+module Quickshell.Services.Mpris
+singleton Mpris 1.0 Mpris.qml
+MprisPlayer 1.0 MprisPlayer.qml
+MprisPlaybackState 1.0 MprisPlaybackState.qml
+MprisLoopState 1.0 MprisLoopState.qml

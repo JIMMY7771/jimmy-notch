@@ -19,6 +19,7 @@ credentials.json
 token.json
 gmail.json
 agy_accounts.json
+ai_accounts.json
 whatsapp_api.json
 *.db
 *.db-wal

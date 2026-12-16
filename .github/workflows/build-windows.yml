@@ -36,10 +36,20 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --windowed --name "JimmyNotch" `
             --add-data "qml;qml" `
+            --add-data "assets;assets" `
+            --collect-data "certifi" `
+            --hidden-import "PySide6.QtMultimedia" `
+            --hidden-import "PySide6.QtSvg" `
+            --hidden-import "backend.term_win" `
+            --hidden-import "backend.win_router" `
+            --hidden-import "backend.gmail_win" `
             --hidden-import "pycaw.pycaw" `
             --hidden-import "comtypes.stream" `
             --hidden-import "winrt.windows.media.control" `
+            --hidden-import "winrt.windows.storage.streams" `
             main.py
+          $smoke = & .\dist\JimmyNotch\JimmyNotch.exe -c "import PySide6.QtQuick, PySide6.QtMultimedia, PySide6.QtSvg, certifi, PIL, psutil, backend.win_router, backend.gmail_win; print('SMOKE_OK')"
+          if ($LASTEXITCODE -ne 0) { throw "Frozen exe smoke check failed ($LASTEXITCODE)" }
           Compress-Archive -Path dist\JimmyNotch\* -DestinationPath JimmyNotch-Windows.zip -Force
           New-Item -ItemType Directory -Path release -Force | Out-Null
           (Get-Content install.ps1 -Raw).Replace("__GITHUB_REPOSITORY__", "${{ github.repository }}") |
