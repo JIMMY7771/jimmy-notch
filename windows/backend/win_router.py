@@ -1,6 +1,7 @@
 """Windows command & service router providing 100% feature parity for Linux QML pages."""
 from __future__ import annotations
 
+import colorsys
 import ctypes
 import datetime as dt
 import hashlib
@@ -21,7 +22,7 @@ from typing import Any, Callable
 
 import psutil
 
-from . import gmail_win
+from . import adhan_win, gmail_win
 from .ai import (
     MemoryStore,
      ask_ai,
@@ -31,6 +32,7 @@ from .ai import (
     switch_ai_account,
 )
 from .audio import get_volume_state, set_volume, toggle_mute
+from .kbd_rgb_win import UniversalKeyboardRGB
 from .media import resolve_web_cover_and_duration
 from .system_info import get_wifi_ssid
 from .win_native import get_brightness, set_brightness, set_stay_awake
@@ -168,19 +170,25 @@ class WinCommandRouter:
         on_audio_updated: Callable[[], None],
         on_state_updated: Callable[[], None],
         on_add_account: Callable[[], None] = lambda: None,
+        on_play_adhan: Callable[[str], None] = lambda _p: None,
+        on_stop_adhan: Callable[[], None] = lambda: None,
+        on_peek: Callable[[str, str, str], None] = lambda _t, _s, _a: None,
     ):
         self.memory = memory
         self.on_file_updated = on_file_updated
         self.on_audio_updated = on_audio_updated
         self.on_state_updated = on_state_updated
         self.on_add_account = on_add_account
+        self.on_play_adhan = on_play_adhan
+        self.on_stop_adhan = on_stop_adhan
+        self.on_peek = on_peek
 
         self.data_dir = get_data_dir()
         self.home_dir = self.data_dir / "home"
         self.runtime_dir = self.data_dir / "runtime"
         self.athan_dir = self.home_dir / ".local" / "share" / "caelestia-athan"
         self.jimmy_share = self.home_dir / ".local" / "share" / "jimmy"
-        self.alien_dir = self.home_dir / ".local" / "state" / "aliencenter"
+        self.alien_dir = self.home_dir / ".local" / "state" / "alienfx"
         for d in (self.athan_dir, self.jimmy_share, self.alien_dir, self.runtime_dir / "jimmy"):
             d.mkdir(parents=True, exist_ok=True)
 
@@ -195,16 +203,19 @@ class WinCommandRouter:
         self.wifi_enabled = True
         self.thermal_mode = "balanced"
         self.fan_mode = "auto"
+        self._adhan_playing = False
+        self._fired_prayers: set[str] = set()
+        self._fired_heads: set[str] = set()
+        self._last_schedule: dict[str, str] = {}
         self.drop = _PhoneDropServer(Path.home() / "Downloads" / "PhoneDrop")
+        self.kbd = UniversalKeyboardRGB(
+            self.alien_state_file,
+            on_state_changed=lambda: self._notify_file(self.alien_state_file),
+        )
 
         if not self.agenda_file.exists():
             self.agenda_file.write_text("[]", encoding="utf-8")
-        if not self.alien_state_file.exists():
-            self.alien_state_file.write_text(
-                json.dumps({"color": "#00D4FF", "brightness": 80, "zone": "all", "thermal": "balanced", "gmode": False}),
-                encoding="utf-8",
-            )
-        threading.Thread(target=self.refresh_athan_bar, daemon=True).start()
+        threading.Thread(target=self._athan_bootstrap_and_loop, daemon=True).start()
 
     @property
     def home_posix(self) -> str:
@@ -218,56 +229,121 @@ class WinCommandRouter:
         self.on_file_updated(to_posix_env_path(path))
 
     # --- Prayer / Athan ---
-    def _load_athan_cfg(self) -> dict[str, Any]:
-        default: dict[str, Any] = {"city": "Casablanca", "country": "Morocco", "muted": False, "preMin": 5}
+    def _load_athan_cfg(self, force_detect: bool = False) -> dict[str, Any]:
+        default: dict[str, Any] = {
+            "city": "Casablanca",
+            "country": "Morocco",
+            "lat": None,
+            "lon": None,
+            "manual": False,
+            "detected": False,
+            "muted": False,
+            "preMin": 5,
+        }
         if self.athan_cfg_file.exists():
             try:
                 default.update(json.loads(self.athan_cfg_file.read_text(encoding="utf-8")))
             except Exception:
                 pass
-            return default
-        if not os.environ.get("JIMMY_SKIP_NET_DETECT"):
+            if not force_detect and (default.get("manual") or default.get("detected")):
+                return default
+        loc = adhan_win.detect_user_location()
+        if loc.get("detected") and loc.get("city"):
+            default["city"] = loc["city"]
+            default["country"] = loc.get("country") or "Morocco"
+            default["lat"] = loc.get("lat")
+            default["lon"] = loc.get("lon")
+            default["detected"] = True
+            default["manual"] = False
             try:
-                with urllib.request.urlopen("http://ip-api.com/json/?fields=status,country,city", timeout=2.5) as r:
-                    geo = json.loads(r.read().decode("utf-8"))
-                if geo.get("status") == "success" and geo.get("city"):
-                    default["city"] = str(geo["city"]).strip()
-                    default["country"] = str(geo.get("country") or "Morocco").strip()
+                self.athan_cfg_file.write_text(json.dumps(default), encoding="utf-8")
             except Exception:
                 pass
-        try:
-            self.athan_cfg_file.write_text(json.dumps(default), encoding="utf-8")
-        except Exception:
-            pass
         return default
 
-    def _resolve_city_country(self, city: str, fallback_country: str) -> tuple[str, str]:
-        c = city.strip()
-        if not c or os.environ.get("JIMMY_SKIP_NET_DETECT"):
-            return c or "Casablanca", fallback_country
-        try:
-            u = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(c)}&count=1"
-            with urllib.request.urlopen(u, timeout=4) as r:
-                d = json.loads(r.read().decode("utf-8"))
-            res = (d.get("results") or [None])[0]
-            if res:
-                return str(res.get("name") or c), str(res.get("country") or fallback_country)
-        except Exception:
-            pass
-        return c, fallback_country
+    def _start_adhan_audio(self, prayer_name: str, is_test: bool = False) -> bool:
+        mp3 = adhan_win.adhan_audio_path(prayer_name)
+        if mp3 is None:
+            return False
+        self._adhan_playing = True
+        self.on_play_adhan(str(mp3))
+        if is_test:
+            self.on_peek(prayer_name or "Adhan", "Test Adhan · Yasser Al-Dosari", "#38BDF8")
+        return True
 
-    def refresh_athan_bar(self) -> dict[str, Any]:
+    def _stop_adhan_audio(self) -> None:
+        self._adhan_playing = False
+        self.on_stop_adhan()
+
+    def on_adhan_finished(self) -> None:
+        if self._adhan_playing:
+            self._adhan_playing = False
+            threading.Thread(target=self.refresh_athan_bar, daemon=True).start()
+
+    def _athan_bootstrap_and_loop(self) -> None:
+        self.refresh_athan_bar()
+        if os.environ.get("JIMMY_SKIP_NET_DETECT"):
+            return
+        last_refresh = time.time()
+        while True:
+            time.sleep(20)
+            try:
+                if time.time() - last_refresh >= 900:
+                    self.refresh_athan_bar()
+                    last_refresh = time.time()
+                self._check_prayer_clock()
+            except Exception:
+                pass
+
+    def _check_prayer_clock(self) -> None:
+        if not self._last_schedule:
+            return
         cfg = self._load_athan_cfg()
-        city = str(cfg.get("city") or "Khouribga")
+        now = dt.datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        now_min = now.hour * 60 + now.minute
+        pre_min = max(0, int(cfg.get("preMin", 5)))
+        muted = bool(cfg.get("muted", False))
+
+        for name in ("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"):
+            hm = self._last_schedule.get(name, "")
+            if ":" not in hm:
+                continue
+            try:
+                hh, mm = (int(x) for x in hm.split(":")[:2])
+                p_min = hh * 60 + mm
+            except Exception:
+                continue
+            diff = p_min - now_min
+            hk = f"{today}:{name}:head"
+            if pre_min > 0 and diff == pre_min and hk not in self._fired_heads:
+                self._fired_heads.add(hk)
+                self.refresh_athan_bar(heads_prayer=name, heads_time=f"In {pre_min} min")
+            pk = f"{today}:{name}:adhan"
+            if diff == 0 and pk not in self._fired_prayers:
+                self._fired_prayers.add(pk)
+                if not muted:
+                    self._start_adhan_audio(name, is_test=False)
+                self.refresh_athan_bar()
+
+    def refresh_athan_bar(self, force_detect: bool = False, heads_prayer: str = "", heads_time: str = "") -> dict[str, Any]:
+        cfg = self._load_athan_cfg(force_detect=force_detect)
+        city = str(cfg.get("city") or "Casablanca")
         country = str(cfg.get("country") or "Morocco")
+        lat, lon = cfg.get("lat"), cfg.get("lon")
         timings = {"Fajr": "05:49", "Sunrise": "07:17", "Dhuhr": "12:28", "Asr": "15:05", "Maghrib": "17:30", "Isha": "18:46"}
         hijri_str = ""
+        method_q = "&method=21" if "morocco" in country.lower() or "maroc" in country.lower() else ""
         try:
-            url = (
-                f"https://api.aladhan.com/v1/timingsByCity?city={urllib.parse.quote(city)}"
-                f"&country={urllib.parse.quote(country)}&method=21"
-            )
-            with urllib.request.urlopen(url, timeout=7) as r:
+            if lat is not None and lon is not None:
+                url = f"https://api.aladhan.com/v1/timings?latitude={lat}&longitude={lon}{method_q}"
+            else:
+                url = (
+                    f"https://api.aladhan.com/v1/timingsByCity?city={urllib.parse.quote(city)}"
+                    f"&country={urllib.parse.quote(country)}{method_q}"
+                )
+            req = urllib.request.Request(url, headers={"User-Agent": "JimmyNotch/2.0"})
+            with urllib.request.urlopen(req, timeout=7) as r:
                 raw = json.loads(r.read().decode("utf-8"))
             data = raw.get("data") or {}
             t = data.get("timings") or {}
@@ -279,6 +355,7 @@ class WinCommandRouter:
                 hijri_str = f"{hj.get('day', '')} {(hj.get('month') or {}).get('en', '')} {hj.get('year', '')}".strip()
         except Exception:
             pass
+        self._last_schedule = dict(timings)
 
         now = dt.datetime.now()
         now_sec = now.hour * 3600 + now.minute * 60 + now.second
@@ -322,10 +399,12 @@ class WinCommandRouter:
             "ts": time.time(),
             "city": city,
             "country": country,
+            "lat": lat,
+            "lon": lon,
             "hijri": hijri_str,
             "gregorian": now.strftime("%A %d %B %Y"),
             "muted": bool(cfg.get("muted", False)),
-            "playing": False,
+            "playing": bool(self._adhan_playing),
             "preMin": int(cfg.get("preMin", 5)),
             "next": next_name,
             "nextTime": next_time,
@@ -337,9 +416,9 @@ class WinCommandRouter:
             "sunrise": timings["Sunrise"],
             "all": {k: timings[k] for k in order},
             "schedule": timings,
-            "headsUp": False,
-            "headsTime": "",
-            "headsPrayer": "",
+            "headsUp": bool(heads_prayer),
+            "headsTime": heads_time,
+            "headsPrayer": heads_prayer,
         }
         self.athan_bar_file.write_text(json.dumps(bar), encoding="utf-8")
         self._notify_file(self.athan_bar_file)
@@ -347,23 +426,43 @@ class WinCommandRouter:
 
     def _handle_athan_cmd(self, args: list[str]) -> str:
         cfg = self._load_athan_cfg()
+        force_detect = False
         i = 0
         while i < len(args):
             a = args[i]
-            if a in ("--set-city", "--city") and i + 1 < len(args):
-                new_city, new_country = self._resolve_city_country(args[i + 1], str(cfg.get("country") or "Morocco"))
-                cfg["city"] = new_city
-                cfg["country"] = new_country
+            if a == "--auto-city":
+                cfg["manual"] = False
+                cfg["detected"] = False
+                force_detect = True
+            elif a in ("--set-city", "--city") and i + 1 < len(args):
+                geo = adhan_win.geocode_city(args[i + 1], str(cfg.get("country") or "Morocco"))
+                cfg["city"] = geo["city"]
+                cfg["country"] = geo["country"]
+                cfg["lat"] = geo["lat"]
+                cfg["lon"] = geo["lon"]
+                cfg["manual"] = True
+                cfg["detected"] = True
                 i += 2
                 continue
-            if a == "--country" and i + 1 < len(args):
+            elif a == "--country" and i + 1 < len(args):
                 cfg["country"] = args[i + 1].strip()
                 i += 2
                 continue
-            if a == "--toggle-mute":
+            elif a == "--test":
+                p_name = args[i + 1].strip() if (i + 1 < len(args) and not args[i + 1].startswith("-")) else "Asr"
+                self._start_adhan_audio(p_name, is_test=True)
+                if i + 1 < len(args) and not args[i + 1].startswith("-"):
+                    i += 2
+                    continue
+            elif a == "--stop":
+                self._stop_adhan_audio()
+            elif a == "--toggle-mute":
                 cfg["muted"] = not bool(cfg.get("muted", False))
+                if cfg["muted"]:
+                    self._stop_adhan_audio()
             elif a == "--mute":
                 cfg["muted"] = True
+                self._stop_adhan_audio()
             elif a == "--unmute":
                 cfg["muted"] = False
             elif a == "--set-pre" and i + 1 < len(args):
@@ -375,7 +474,7 @@ class WinCommandRouter:
                 continue
             i += 1
         self.athan_cfg_file.write_text(json.dumps(cfg), encoding="utf-8")
-        bar = self.refresh_athan_bar()
+        bar = self.refresh_athan_bar(force_detect=force_detect)
         return json.dumps(bar)
 
     # --- Network / Wi-Fi ---
@@ -668,29 +767,50 @@ class WinCommandRouter:
 
     # --- Music art color, cover lookup, lyrics & search ---
     def _art_color(self, url: str) -> str:
+        """Exact Linux HLS accent extractor: skips near-black/white pixels and boosts OLED glow lightness."""
+        fallback = "#bd95ff"
         try:
             from io import BytesIO
             from PIL import Image
 
             if url.startswith("http://") or url.startswith("https://"):
-                with urllib.request.urlopen(url, timeout=5) as r:
+                req = urllib.request.Request(url, headers={"User-Agent": "JimmyNotch/2.0"})
+                with urllib.request.urlopen(req, timeout=5) as r:
                     img = Image.open(BytesIO(r.read())).convert("RGB").resize((24, 24))
             else:
                 p = norm_path(url)
                 img = Image.open(p).convert("RGB").resize((24, 24))
-            best = (189, 149, 255)
+
             best_score = -1.0
-            for r_c, g_c, b_c in img.getdata():
-                mx, mn = max(r_c, g_c, b_c), min(r_c, g_c, b_c)
-                sat = (mx - mn) / max(1, mx)
-                val = mx / 255.0
-                score = sat * 1.4 + (0.4 if 0.25 < val < 0.92 else 0.0)
+            best_rgb = None
+            r_sum = g_sum = b_sum = cnt = 0
+            pixels = img.get_flattened_data() if hasattr(img, "get_flattened_data") else img.getdata()
+            for r_c, g_c, b_c in pixels:
+                h, l, s = colorsys.rgb_to_hls(r_c / 255.0, g_c / 255.0, b_c / 255.0)
+                if 0.14 < l < 0.88:
+                    r_sum += r_c
+                    g_sum += g_c
+                    b_sum += b_c
+                    cnt += 1
+                if l < 0.14 or l > 0.88 or s < 0.12:
+                    continue
+                score = s * (1.0 - abs(l - 0.52))
                 if score > best_score:
                     best_score = score
-                    best = (r_c, g_c, b_c)
-            return json.dumps({"color": f"#{best[0]:02x}{best[1]:02x}{best[2]:02x}"})
+                    best_rgb = (r_c, g_c, b_c)
+            if best_rgb is None:
+                if cnt > 0:
+                    best_rgb = (r_sum // cnt, g_sum // cnt, b_sum // cnt)
+                else:
+                    return json.dumps({"color": fallback})
+            h, l, s = colorsys.rgb_to_hls(best_rgb[0] / 255.0, best_rgb[1] / 255.0, best_rgb[2] / 255.0)
+            l = max(0.58, min(0.74, l))
+            if s >= 0.12:
+                s = max(0.48, min(0.88, s))
+            nr, ng, nb = colorsys.hls_to_rgb(h, l, s)
+            return json.dumps({"color": f"#{int(nr * 255):02x}{int(ng * 255):02x}{int(nb * 255):02x}"})
         except Exception:
-            return json.dumps({"color": "#bd95ff"})
+            return json.dumps({"color": fallback})
 
     def _itunes_search(self, query: str, limit: int = 8) -> list[dict[str, Any]]:
         if not query.strip():
@@ -719,32 +839,127 @@ class WinCommandRouter:
         except Exception:
             return []
 
+    def _parse_lrc(self, lrc_text: str) -> list[dict[str, Any]]:
+        lines: list[dict[str, Any]] = []
+        pat = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]")
+        for raw in lrc_text.splitlines():
+            matches = list(pat.finditer(raw))
+            if not matches:
+                continue
+            text = pat.sub("", raw).strip() or "· · ·"
+            for m in matches:
+                mins = int(m.group(1))
+                secs = int(m.group(2))
+                frac_s = m.group(3) or "0"
+                frac = int(frac_s) / (10 ** len(frac_s))
+                lines.append({"t": round(mins * 60 + secs + frac, 2), "text": text})
+        lines.sort(key=lambda x: x["t"])
+        return lines
+
+    def _clean_track_title(self, raw: str) -> str:
+        s = re.sub(r"^\(\d+\)\s*", "", str(raw or "").strip())
+        s = re.sub(r"\s*[-–—|]\s*YouTube(?:\s+Music)?\s*$", "", s, flags=re.I)
+        s = re.sub(r"\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio)|clip\s*officiel|lyric(?:s)?(?:\s*video)?|audio|hd|4k|visualizer|prod\.?[^\)\]]*|feat\.?[^\)\]]*|ft\.?[^\)\]]*)\s*[\)\]]", "", s, flags=re.I)
+        return re.sub(r"\s+", " ", s).strip()
+
     def _lyrics_lookup(self, args: list[str]) -> str:
-        q = " ".join(a for a in args if not a.startswith("-")).strip()
-        if not q:
-            return json.dumps({"synced": False, "lines": []})
-        try:
-            u = f"https://lrclib.net/api/search?q={urllib.parse.quote(q)}"
-            with urllib.request.urlopen(u, timeout=6) as r:
-                arr = json.loads(r.read().decode("utf-8"))
-            if arr:
-                item = arr[0]
-                synced_raw = item.get("syncedLyrics") or ""
-                if synced_raw:
-                    lines = []
-                    for ln in synced_raw.splitlines():
-                        m = re.match(r"^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$", ln)
-                        if m:
-                            sec = int(m.group(1)) * 60 + float(m.group(2))
-                            lines.append({"t": round(sec, 2), "text": m.group(3).strip() or "♪"})
-                    if lines:
-                        return json.dumps({"found": True, "synced": True, "lines": lines})
-                plain = item.get("plainLyrics") or ""
-                if plain:
-                    return json.dumps({"found": True, "synced": False, "lines": [{"t": -1, "text": l} for l in plain.splitlines() if l.strip()]})
-        except Exception:
-            pass
-        return json.dumps({"synced": False, "lines": []})
+        title = artist = album = ""
+        dur = 0
+        i = 0
+        free: list[str] = []
+        while i < len(args):
+            a = args[i]
+            if a == "--title" and i + 1 < len(args):
+                title = args[i + 1].strip()
+                i += 2
+            elif a == "--artist" and i + 1 < len(args):
+                artist = args[i + 1].strip()
+                i += 2
+            elif a == "--album" and i + 1 < len(args):
+                album = args[i + 1].strip()
+                i += 2
+            elif a == "--duration" and i + 1 < len(args):
+                try:
+                    dur = int(float(args[i + 1]))
+                except Exception:
+                    dur = 0
+                i += 2
+            else:
+                if not a.startswith("-"):
+                    free.append(a)
+                i += 1
+        if not title and free:
+            title = " ".join(free).strip()
+        if not title:
+            return json.dumps({"found": False, "synced": False, "lines": []})
+
+        clean_title = self._clean_track_title(title)
+        clean_artist = re.sub(r"\s*-\s*Topic\s*$", "", artist, flags=re.I).strip()
+        if " - " in clean_title and (not clean_artist or clean_artist.lower() in clean_title.lower()):
+            parts = clean_title.split(" - ", 1)
+            if len(parts[0].strip()) >= 2 and len(parts[1].strip()) >= 2:
+                if not clean_artist or parts[0].strip().lower() in clean_artist.lower() or clean_artist.lower() in parts[0].strip().lower():
+                    clean_artist = parts[0].strip()
+                    clean_title = parts[1].strip()
+
+        headers = {"User-Agent": "JimmyNotch/2.0"}
+        data: dict[str, Any] | None = None
+
+        # 1) Exact LRCLIB /api/get match (mirrors Linux jimmy_core/media.py)
+        if clean_title and clean_artist:
+            try:
+                params = {"track_name": clean_title, "artist_name": clean_artist}
+                if album:
+                    params["album_name"] = album
+                if dur > 0:
+                    params["duration"] = str(dur)
+                req = urllib.request.Request("https://lrclib.net/api/get?" + urllib.parse.urlencode(params), headers=headers)
+                with urllib.request.urlopen(req, timeout=7) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+            except Exception:
+                data = None
+
+        # 2) Progressive LRCLIB /api/search fallbacks (artist+title -> first artist+title -> title only)
+        if not data or (not data.get("syncedLyrics") and not data.get("plainLyrics")):
+            first_artist = re.split(r"[,&x×]|\bfeat\.?\b|\bft\.?\b", clean_artist, flags=re.I)[0].strip()
+            queries = [
+                f"{clean_artist} {clean_title}".strip(),
+                f"{first_artist} {clean_title}".strip(),
+                clean_title,
+            ]
+            seen_q: set[str] = set()
+            for q in queries:
+                if not q or q.lower() in seen_q:
+                    continue
+                seen_q.add(q.lower())
+                try:
+                    req = urllib.request.Request(
+                        "https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": q}),
+                        headers=headers,
+                    )
+                    with urllib.request.urlopen(req, timeout=7) as r:
+                        arr = json.loads(r.read().decode("utf-8"))
+                    if isinstance(arr, list) and arr:
+                        hit = next((x for x in arr if x.get("syncedLyrics")), None) or arr[0]
+                        if hit.get("syncedLyrics") or hit.get("plainLyrics"):
+                            data = hit
+                            break
+                except Exception:
+                    continue
+
+        if isinstance(data, dict):
+            synced_raw = data.get("syncedLyrics") or ""
+            if synced_raw:
+                parsed = self._parse_lrc(synced_raw)
+                if parsed:
+                    return json.dumps({"found": True, "synced": True, "lines": parsed}, ensure_ascii=False)
+            plain = data.get("plainLyrics") or ""
+            if plain:
+                pl = [{"t": -1, "text": ln.strip()} for ln in plain.splitlines() if ln.strip()]
+                if pl:
+                    return json.dumps({"found": True, "synced": False, "lines": pl}, ensure_ascii=False)
+
+        return json.dumps({"found": False, "synced": False, "lines": []})
 
     # --- Helper.py dispatcher ---
     def _handle_helper(self, args: list[str]) -> str | None:
@@ -1026,12 +1241,21 @@ class WinCommandRouter:
 
     def _fetch_widgets_weather_json(self, city: str) -> str:
         try:
-            g_url = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(city)}&count=1"
-            with urllib.request.urlopen(g_url, timeout=6) as r:
-                g = json.loads(r.read().decode("utf-8"))
-            loc = (g.get("results") or [{"latitude": 32.8811, "longitude": -6.9063}])[0]
+            cfg = self._load_athan_cfg()
+            c_clean = (city or "").strip()
+            if not c_clean or c_clean.lower() in ("locating...", "auto"):
+                c_clean = str(cfg.get("city") or "Casablanca")
+            lat = lon = None
+            if c_clean.lower() == str(cfg.get("city") or "").lower() and cfg.get("lat") is not None and cfg.get("lon") is not None:
+                lat, lon = cfg["lat"], cfg["lon"]
+            else:
+                g_url = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(c_clean)}&count=1"
+                with urllib.request.urlopen(g_url, timeout=6) as r:
+                    g = json.loads(r.read().decode("utf-8"))
+                loc = (g.get("results") or [{"latitude": 33.5731, "longitude": -7.5898}])[0]
+                lat, lon = loc["latitude"], loc["longitude"]
             u = (
-                f"https://api.open-meteo.com/v1/forecast?latitude={loc['latitude']}&longitude={loc['longitude']}"
+                f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
                 "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m"
                 "&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
@@ -1088,8 +1312,8 @@ class WinCommandRouter:
 
         # Inline Open-Meteo weather fetch from WidgetsPage (runs in-process, works under pythonw.exe & frozen exe)
         if "api.open-meteo.com/v1/forecast" in joined:
-            m_city = re.search(r"quote\('([^']+)'\)", joined)
-            city_name = m_city.group(1) if m_city else "Khouribga"
+            m_city = re.search(r"quote\('([^']*)'\)", joined)
+            city_name = m_city.group(1) if m_city else ""
             return True, self._fetch_widgets_weather_json(city_name), 0
 
         # Inline file writer from WidgetsPage savePrefs (normalizes /C:/... path on Windows)
@@ -1252,12 +1476,16 @@ class WinCommandRouter:
             idx = next((i for i, a in enumerate(cmd) if "athan.py" in str(a)), 0)
             return True, self._handle_athan_cmd([str(x) for x in cmd[idx + 1 :]]), 0
 
-        # AlienFX state / actions
-        if "aliencenter" in joined or "alienware" in joined:
-            st = json.loads(self.alien_state_file.read_text(encoding="utf-8"))
-            vm = psutil.virtual_memory()
-            st.update({"ok": True, "cpuTemp": int(round(42 + psutil.cpu_percent() * 0.35)), "gpuTemp": 48, "fan1Rpm": 2100, "fan2Rpm": 2050, "ramPct": int(round(vm.percent))})
-            return True, json.dumps(st), 0
+        # Universal Windows Keyboard RGB / AlienFX control, telemetry & app launcher
+        if "alienfx-ctl" in joined:
+            idx = next((i for i, a in enumerate(cmd) if "alienfx-ctl" in str(a)), 0)
+            return True, json.dumps(self.kbd.handle_ctl([str(x) for x in cmd[idx + 1 :]])), 0
+        if "aliencenter_cli" in joined or "aliencenter" in joined:
+            idx = next((i for i, a in enumerate(cmd) if "aliencenter" in str(a)), 0)
+            return True, json.dumps(self.kbd.handle_center([str(x) for x in cmd[idx + 1 :]])), 0
+        if "alienware-kbd" in joined:
+            self.kbd.open_rgb_app()
+            return True, '{"ok": true}', 0
 
         # AI multi-account switcher & add dialog (AskPage agy-accounts)
         if "agy-accounts" in joined:

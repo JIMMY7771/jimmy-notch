@@ -17,6 +17,8 @@ pyinstaller `
   --hidden-import "backend.term_win" `
   --hidden-import "backend.win_router" `
   --hidden-import "backend.gmail_win" `
+  --hidden-import "backend.adhan_win" `
+  --hidden-import "backend.kbd_rgb_win" `
   --hidden-import "pycaw.pycaw" `
   --hidden-import "comtypes.stream" `
   --hidden-import "winrt.windows.media.control" `

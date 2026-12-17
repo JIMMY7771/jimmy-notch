@@ -43,12 +43,14 @@ jobs:
             --hidden-import "backend.term_win" `
             --hidden-import "backend.win_router" `
             --hidden-import "backend.gmail_win" `
+            --hidden-import "backend.adhan_win" `
+            --hidden-import "backend.kbd_rgb_win" `
             --hidden-import "pycaw.pycaw" `
             --hidden-import "comtypes.stream" `
             --hidden-import "winrt.windows.media.control" `
             --hidden-import "winrt.windows.storage.streams" `
             main.py
-          $smoke = & .\dist\JimmyNotch\JimmyNotch.exe -c "import PySide6.QtQuick, PySide6.QtMultimedia, PySide6.QtSvg, certifi, PIL, psutil, backend.win_router, backend.gmail_win; print('SMOKE_OK')"
+          $smoke = & .\dist\JimmyNotch\JimmyNotch.exe -c "import PySide6.QtQuick, PySide6.QtMultimedia, PySide6.QtSvg, certifi, PIL, psutil, backend.win_router, backend.gmail_win, backend.adhan_win, backend.kbd_rgb_win; assert backend.adhan_win.adhan_audio_path('Asr') is not None; print('SMOKE_OK')"
           if ($LASTEXITCODE -ne 0) { throw "Frozen exe smoke check failed ($LASTEXITCODE)" }
           Compress-Archive -Path dist\JimmyNotch\* -DestinationPath JimmyNotch-Windows.zip -Force
           New-Item -ItemType Directory -Path release -Force | Out-Null

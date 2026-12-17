@@ -211,6 +211,76 @@ class TestJimmyNotchWindowsBackend(unittest.TestCase):
             proc.kill()
             proc.wait(timeout=3)
 
+    def test_cover_hls_color_lyrics_adhan_and_keyboard_rgb(self):
+        import json
+        from PIL import Image
+        from backend import adhan_win
+        from backend.win_router import WinCommandRouter
+
+        # 1) Bundled Adhan MP3 files exist (both normal & Fajr)
+        asr_mp3 = adhan_win.adhan_audio_path("Asr")
+        fajr_mp3 = adhan_win.adhan_audio_path("Fajr")
+        self.assertIsNotNone(asr_mp3)
+        self.assertIsNotNone(fajr_mp3)
+        self.assertNotEqual(asr_mp3, fajr_mp3)
+
+        played: list[str] = []
+        stopped: list[bool] = []
+        peeks: list[tuple[str, str, str]] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            store = ai.MemoryStore(td / "all5.db")
+            router = WinCommandRouter(
+                memory=store,
+                on_file_updated=lambda _p: None,
+                on_audio_updated=lambda: None,
+                on_state_updated=lambda: None,
+                on_play_adhan=lambda p: played.append(p),
+                on_stop_adhan=lambda: stopped.append(True),
+                on_peek=lambda t, s, a: peeks.append((t, s, a)),
+            )
+
+            # 2) Dark cover art must still produce a bright OLED-visible HLS tint
+            dark_cover = td / "dark_red.jpg"
+            Image.new("RGB", (48, 48), (75, 14, 18)).save(dark_cover, "JPEG")
+            col = json.loads(router._art_color(dark_cover.resolve().as_uri()))["color"]
+            r_v, g_v, b_v = int(col[1:3], 16), int(col[3:5], 16), int(col[5:7], 16)
+            self.assertGreater(r_v, 180)
+            self.assertGreater(r_v - g_v, 60)
+
+            # 3) Lyrics title cleaner & LRC parser
+            self.assertEqual(router._clean_track_title("(2) SHAW - CARAPACE (CLIP OFFICIEL) - YouTube"), "SHAW - CARAPACE")
+            parsed_lrc = router._parse_lrc("[00:12.50]First line\n[00:05.00]Intro")
+            self.assertEqual(parsed_lrc[0]["t"], 5.0)
+            self.assertEqual(parsed_lrc[1]["text"], "First line")
+
+            # 4) Adhan --test triggers MP3 playback + peek pill; --stop halts playback
+            handled, out_t, _ = router.try_handle_sync(["python3", "athan.py", "--test", "Maghrib"])
+            self.assertTrue(handled)
+            self.assertEqual(len(played), 1)
+            self.assertTrue(played[0].endswith("adhan_dosari.mp3"))
+            self.assertTrue(json.loads(out_t)["playing"])
+            self.assertEqual(len(peeks), 1)
+
+            handled, out_s, _ = router.try_handle_sync(["python3", "athan.py", "--stop"])
+            self.assertTrue(handled)
+            self.assertEqual(len(stopped), 1)
+            self.assertFalse(json.loads(out_s)["playing"])
+
+            # 5) Universal Keyboard RGB (alienfx-ctl + aliencenter_cli)
+            handled, fx_out, _ = router.try_handle_sync(["/home/.local/bin/alienfx-ctl", "color", "#FF1838"])
+            self.assertTrue(handled)
+            fx_d = json.loads(fx_out)
+            self.assertEqual(fx_d["tint"], "#FF1838")
+            self.assertTrue(fx_d["on"])
+
+            handled, tel_out, _ = router.try_handle_sync(["/usr/bin/python3", "aliencenter_cli.py", "state", "--json"])
+            self.assertTrue(handled)
+            tel = json.loads(tel_out)
+            self.assertIn("cpu", tel)
+            self.assertIn("control", tel)
+            self.assertIn("backend", tel)
+
 
 if __name__ == "__main__":
     unittest.main()

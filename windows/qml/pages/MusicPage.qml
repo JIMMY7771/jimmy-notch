@@ -231,8 +231,8 @@ Item {
         var id = (player.identity || "").toLowerCase();
         if (id.indexOf("spotify") >= 0 || id.indexOf("mpv") >= 0 || id.indexOf("music") >= 0 || id.indexOf("rhythmbox") >= 0 || id.indexOf("amberol") >= 0 || id.indexOf("elisa") >= 0 || id.indexOf("mpd") >= 0) return true;
         var t = (root.trackTitle || "").toLowerCase();
-        if (t.indexOf("youtube") >= 0 || t.indexOf("kick") >= 0 || t.indexOf("twitch") >= 0) return false;
-        return Boolean(root.trackAlbum || root.trackArtist);
+        if (t.indexOf("kick") >= 0 || t.indexOf("twitch") >= 0) return false;
+        return Boolean(root.trackAlbum || root.trackArtist || t.indexOf(" - ") >= 0);
     }
     readonly property string trackArtist: (player && player.trackArtist) ? player.trackArtist : ""
     readonly property string trackAlbum: (player && player.trackAlbum) ? player.trackAlbum : ""

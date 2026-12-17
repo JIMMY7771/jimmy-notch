@@ -961,7 +961,7 @@ Window {
                     case 10: return stocksLoader.item ? stocksLoader.item.trendColor : "#2ED058";
                     case 11: return "transparent";
                     case 12: return "#0A84FF";
-                    case 13: return "#00D4FF";
+                    case 13: return (alienLoader.item && alienLoader.item.lightsOn) ? alienLoader.item.tint : "#00D4FF";
                     default: return "transparent";
                 }
             }

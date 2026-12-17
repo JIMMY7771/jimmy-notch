@@ -21,6 +21,7 @@ Item {
     property int gpuFanRpm: 0
     property string thermalProfile: "quiet"
     property bool boostActive: false
+    property string rgbBackend: ""
 
     readonly property string homeDir: Quickshell.env("HOME")
     readonly property string ctl: homeDir + "/.local/bin/alienfx-ctl"
@@ -91,6 +92,7 @@ Item {
                 root.thermalProfile = String(d.control.thermal_profile || "balanced");
                 root.boostActive = Boolean(d.control.boost_active);
             }
+            if (d.backend) root.rgbBackend = String(d.backend);
         } catch (e) {}
     }
 
@@ -164,10 +166,7 @@ Item {
     }
 
     function openGui() {
-        Quickshell.execDetached([
-            "/bin/sh", "-c",
-            "if pgrep -x alienware-kbd >/dev/null; then hyprctl dispatch focuswindow class:aliencenter >/dev/null 2>&1 || true; else exec " + root.guiBin + "; fi"
-        ]);
+        Quickshell.execDetached([root.guiBin]);
     }
 
     Component.onCompleted: {

@@ -153,7 +153,7 @@ Item {
 
     // Weather state (real live Open-Meteo WMO data)
     property bool useFahrenheit: false
-    property string weatherCity: "Khouribga"
+    property string weatherCity: "Locating..."
     property int weatherTempC: -999
     property int weatherFeelsC: -999
     property string weatherWind: ""

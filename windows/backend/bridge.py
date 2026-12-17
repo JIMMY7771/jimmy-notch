@@ -12,7 +12,7 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QFileSystemWatcher, QObject, QProcess, QProcessEnvironment, Property, QTimer, Signal, Slot
+from PySide6.QtCore import QFileSystemWatcher, QObject, QProcess, QProcessEnvironment, Property, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QRegion
 
 from .ai import MemoryStore, ask_ai, get_data_dir, load_env
@@ -241,6 +241,8 @@ class NotchBackend(QObject):
     watchedFileChanged = Signal(str)
     cursorUpdated = Signal(float, float, bool)
     addAccountRequested = Signal()
+    adhanPlayRequested = Signal(str)
+    adhanStopRequested = Signal()
 
     def __init__(self, window=None):
         super().__init__()
@@ -250,6 +252,10 @@ class NotchBackend(QObject):
         self._watcher = QFileSystemWatcher(self)
         self._watcher.fileChanged.connect(self._on_fs_changed)
         self._runners: list[ProcessRunner] = []
+        self._adhan_player = None
+        self._adhan_audio = None
+        self.adhanPlayRequested.connect(self._on_play_adhan)
+        self.adhanStopRequested.connect(self._on_stop_adhan)
 
         self._router = WinCommandRouter(
             memory=self._memory,
@@ -257,6 +263,9 @@ class NotchBackend(QObject):
             on_audio_updated=self._sync_audio_now,
             on_state_updated=lambda: self.stateChanged.emit(),
             on_add_account=lambda: self.addAccountRequested.emit(),
+            on_play_adhan=lambda mp3_path: self.adhanPlayRequested.emit(mp3_path),
+            on_stop_adhan=lambda: self.adhanStopRequested.emit(),
+            on_peek=lambda t, s, a: self.peekRequested.emit(t, s, a),
         )
 
         self._hud: dict[str, Any] = {
@@ -342,6 +351,64 @@ class NotchBackend(QObject):
         if p.exists():
             self._watcher.addPath(str(p))
         self.watchedFileChanged.emit(to_posix_env_path(p))
+
+    def _ensure_adhan_player(self):
+        if self._adhan_player is not None:
+            return self._adhan_player
+        try:
+            from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+
+            audio = QAudioOutput(self)
+            audio.setVolume(1.0)
+            player = QMediaPlayer(self)
+            player.setAudioOutput(audio)
+
+            def _on_state(st):
+                if st == QMediaPlayer.PlaybackState.StoppedState:
+                    self._router.on_adhan_finished()
+
+            player.playbackStateChanged.connect(_on_state)
+            self._adhan_audio = audio
+            self._adhan_player = player
+            return player
+        except Exception:
+            return None
+
+    @Slot(str)
+    def _on_play_adhan(self, mp3_path: str) -> None:
+        if not mp3_path or not os.path.isfile(mp3_path):
+            return
+        player = self._ensure_adhan_player()
+        if player is not None:
+            try:
+                player.stop()
+                player.setSource(QUrl.fromLocalFile(mp3_path))
+                player.play()
+                return
+            except Exception:
+                pass
+        if IS_WINDOWS:
+            try:
+                winmm = ctypes.windll.winmm
+                winmm.mciSendStringW("close jimmy_adhan", None, 0, None)
+                winmm.mciSendStringW(f'open "{mp3_path}" type mpegvideo alias jimmy_adhan', None, 0, None)
+                winmm.mciSendStringW("play jimmy_adhan", None, 0, None)
+            except Exception:
+                pass
+
+    @Slot()
+    def _on_stop_adhan(self) -> None:
+        if self._adhan_player is not None:
+            try:
+                self._adhan_player.stop()
+            except Exception:
+                pass
+        if IS_WINDOWS:
+            try:
+                ctypes.windll.winmm.mciSendStringW("stop jimmy_adhan", None, 0, None)
+                ctypes.windll.winmm.mciSendStringW("close jimmy_adhan", None, 0, None)
+            except Exception:
+                pass
 
     def _sync_audio_now(self) -> None:
         def worker():

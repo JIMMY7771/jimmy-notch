@@ -7,7 +7,7 @@ import Quickshell.Io
 Item {
     id: root
 
-    property string city: "Khouribga"
+    property string city: "Locating..."
     property string hijri: ""
     property string prevName: "Isha"
     property string prevTime: "--:--"
@@ -219,7 +219,46 @@ Item {
             Item { Layout.fillWidth: true }
 
             Rectangle {
-                Layout.preferredWidth: 185
+                Layout.preferredHeight: 28
+                Layout.preferredWidth: autoLocRow.implicitWidth + 16
+                radius: 10
+                color: autoLocMa.pressed ? "#18181B" : (autoLocHov.hovered ? "#2A2A32" : "#1B1B20")
+                border.width: 1
+                border.color: Qt.rgba(root.prayerAccent.r, root.prayerAccent.g, root.prayerAccent.b, 0.35)
+                HoverHandler { id: autoLocHov }
+                Row {
+                    id: autoLocRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Text {
+                        text: "my_location"
+                        font.family: "Material Symbols Rounded"
+                        font.pixelSize: 12
+                        color: root.prayerAccent
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        text: "Auto"
+                        color: "#FFFFFF"
+                        font.family: "SF Pro Text"
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+                MouseArea {
+                    id: autoLocMa
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.pickingCity = false;
+                        root.runAthanCmd(["--auto-city"]);
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 160
                 Layout.preferredHeight: 28
                 radius: 10
                 color: "#16161A"
