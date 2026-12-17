@@ -95,6 +95,9 @@ QtObject {
         } else {
             _active = false;
             if (_runner) _runner.stop();
+            Qt.callLater(function() {
+                if (!root.running && !root._active) root.exited(root.exitCode);
+            });
         }
     }
 

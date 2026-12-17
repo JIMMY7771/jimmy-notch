@@ -46,10 +46,38 @@ def _reverse_geocode(lat: float, lon: float) -> tuple[str, str]:
         return "", ""
 
 
-def _windows_native_coords() -> tuple[float, float] | None:
-    """Query Windows Location Service (Wi-Fi/GPS) via built-in .NET GeoCoordinateWatcher."""
+def _winrt_geolocator_coords() -> tuple[float, float] | None:
+    """Query modern Windows 10/11 WinRT Geolocator (Wi-Fi BSSID triangulation / GPS) in-process."""
     if not IS_WINDOWS:
         return None
+
+    async def _get() -> tuple[float, float] | None:
+        from winrt.windows.devices.geolocation import Geolocator
+
+        geo = Geolocator()
+        pos = await geo.get_geoposition_async()
+        if pos and pos.coordinate and pos.coordinate.point:
+            pt = pos.coordinate.point.position
+            lat, lon = float(pt.latitude), float(pt.longitude)
+            if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0 and (abs(lat) > 0.01 or abs(lon) > 0.01):
+                return lat, lon
+        return None
+
+    try:
+        import asyncio
+
+        return asyncio.run(_get())
+    except Exception:
+        return None
+
+
+def _windows_native_coords() -> tuple[float, float] | None:
+    """Query Windows Location Service (WinRT Geolocator first, then .NET GeoCoordinateWatcher)."""
+    if not IS_WINDOWS:
+        return None
+    rt = _winrt_geolocator_coords()
+    if rt is not None:
+        return rt
     ps = (
         "Add-Type -AssemblyName System.Device; "
         "$w = New-Object System.Device.Location.GeoCoordinateWatcher; "

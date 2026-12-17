@@ -8,6 +8,7 @@ QtObject {
     property string trackArtist: ""
     property string trackAlbum: ""
     property string trackArtUrl: ""
+    property string trackArtColor: ""
     property bool _syncingPos: false
     property real _backendPos: 0
     property real position: 0

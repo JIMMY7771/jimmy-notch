@@ -6,6 +6,7 @@ that registers with the Windows 11 media overlay.
 from __future__ import annotations
 
 import asyncio
+import colorsys
 import datetime as dt
 import hashlib
 import io
@@ -69,6 +70,54 @@ def _parse_hms(text: str) -> float:
     if len(parts) == 3:
         return float(parts[0] * 3600 + parts[1] * 60 + parts[2])
     return 0.0
+
+
+def extract_cover_accent_hex(img_path_or_uri: str | Path, fallback: str = "#bd95ff") -> str:
+    """Extract bright OLED-ready dominant accent hex using Linux HLS boost."""
+    try:
+        from PIL import Image
+
+        if isinstance(img_path_or_uri, Path):
+            p = img_path_or_uri
+        else:
+            s = str(img_path_or_uri or "").strip()
+            if s.startswith("file:///") and len(s) > 10 and s[9] == ":":
+                p = Path(urllib.parse.unquote(s[8:]))
+            elif s.startswith("file://"):
+                p = Path(urllib.parse.unquote(s[7:]))
+            else:
+                p = Path(s)
+        img = Image.open(p).convert("RGB").resize((24, 24))
+        pixels = img.get_flattened_data() if hasattr(img, "get_flattened_data") else img.getdata()
+        best_score = -1.0
+        best_rgb = None
+        r_sum = g_sum = b_sum = cnt = 0
+        for r_c, g_c, b_c in pixels:
+            h, l, s_v = colorsys.rgb_to_hls(r_c / 255.0, g_c / 255.0, b_c / 255.0)
+            if 0.14 < l < 0.88:
+                r_sum += r_c
+                g_sum += g_c
+                b_sum += b_c
+                cnt += 1
+            if l < 0.14 or l > 0.88 or s_v < 0.12:
+                continue
+            score = s_v * (1.0 - abs(l - 0.52))
+            if score > best_score:
+                best_score = score
+                best_rgb = (r_c, g_c, b_c)
+        if best_rgb is None:
+            if cnt > 0:
+                best_rgb = (r_sum // cnt, g_sum // cnt, b_sum // cnt)
+            else:
+                return fallback
+        h, l, s_v = colorsys.rgb_to_hls(best_rgb[0] / 255.0, best_rgb[1] / 255.0, best_rgb[2] / 255.0)
+        l = max(0.58, min(0.74, l))
+        if s_v >= 0.12:
+            s_v = max(0.48, min(0.88, s_v))
+        nr, ng, nb = colorsys.hls_to_rgb(h, l, s_v)
+        return f"#{int(nr * 255):02x}{int(ng * 255):02x}{int(nb * 255):02x}"
+    except Exception:
+        return fallback
 
 
 def _save_cover_bytes(raw: bytes, dest: Path, crop_yt_bars: bool = False) -> str:
@@ -367,6 +416,12 @@ async def _query_smtc_async() -> dict[str, Any]:
     if not artist and cached.get("artist"):
         artist = str(cached["artist"])
 
+    art_color = str(cached.get("artColor") or "")
+    if art_url and not art_color:
+        art_color = extract_cover_accent_hex(art_url)
+        with _CACHE_LOCK:
+            _TRACK_META_CACHE.setdefault(track_key, {})["artColor"] = art_color
+
     return {
         "hasMedia": True,
         "playing": playing,
@@ -375,6 +430,7 @@ async def _query_smtc_async() -> dict[str, Any]:
         "album": album,
         "app": app_id,
         "artUrl": art_url,
+        "artColor": art_color,
         "length": round(final_len, 2),
         "position": final_pos,
         "canSeek": bool(can_seek and smtc_len > 1.0),

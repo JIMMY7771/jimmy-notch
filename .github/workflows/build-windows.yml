@@ -49,6 +49,7 @@ jobs:
             --hidden-import "comtypes.stream" `
             --hidden-import "winrt.windows.media.control" `
             --hidden-import "winrt.windows.storage.streams" `
+            --hidden-import "winrt.windows.devices.geolocation" `
             main.py
           $smoke = & .\dist\JimmyNotch\JimmyNotch.exe -c "import PySide6.QtQuick, PySide6.QtMultimedia, PySide6.QtSvg, certifi, PIL, psutil, backend.win_router, backend.gmail_win, backend.adhan_win, backend.kbd_rgb_win; assert backend.adhan_win.adhan_audio_path('Asr') is not None; print('SMOKE_OK')"
           if ($LASTEXITCODE -ne 0) { throw "Frozen exe smoke check failed ($LASTEXITCODE)" }

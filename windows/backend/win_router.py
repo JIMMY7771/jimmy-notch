@@ -859,7 +859,14 @@ class WinCommandRouter:
     def _clean_track_title(self, raw: str) -> str:
         s = re.sub(r"^\(\d+\)\s*", "", str(raw or "").strip())
         s = re.sub(r"\s*[-–—|]\s*YouTube(?:\s+Music)?\s*$", "", s, flags=re.I)
-        s = re.sub(r"\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio)|clip\s*officiel|lyric(?:s)?(?:\s*video)?|audio|hd|4k|visualizer|prod\.?[^\)\]]*|feat\.?[^\)\]]*|ft\.?[^\)\]]*)\s*[\)\]]", "", s, flags=re.I)
+        s = re.sub(r"\s*\|\s*.*$", "", s)
+        s = re.sub(
+            r"\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio|clip|visualizer)|clip\s*officiel|lyric(?:s)?(?:\s*video)?|paroles?|audio|hd|4k|visualizer|prod\.?[^\)\]]*|feat\.?[^\)\]]*|ft\.?[^\)\]]*)\s*[\)\]]",
+            "",
+            s,
+            flags=re.I,
+        )
+        s = re.sub(r"\s+\b(?:feat\.?|ft\.?|prod\.?\s*by)\b.*$", "", s, flags=re.I)
         return re.sub(r"\s+", " ", s).strip()
 
     def _lyrics_lookup(self, args: list[str]) -> str:
@@ -895,37 +902,48 @@ class WinCommandRouter:
 
         clean_title = self._clean_track_title(title)
         clean_artist = re.sub(r"\s*-\s*Topic\s*$", "", artist, flags=re.I).strip()
-        if " - " in clean_title and (not clean_artist or clean_artist.lower() in clean_title.lower()):
-            parts = clean_title.split(" - ", 1)
-            if len(parts[0].strip()) >= 2 and len(parts[1].strip()) >= 2:
-                if not clean_artist or parts[0].strip().lower() in clean_artist.lower() or clean_artist.lower() in parts[0].strip().lower():
-                    clean_artist = parts[0].strip()
-                    clean_title = parts[1].strip()
+        clean_artist = re.sub(r"(?:VEVO|Official|Officiel|Music)$", "", clean_artist, flags=re.I).strip() or clean_artist
+
+        yt_artist = yt_song = ""
+        m_split = re.split(r"\s+[-–—]\s+", clean_title, maxsplit=1)
+        if len(m_split) == 2 and len(m_split[0].strip()) >= 2 and len(m_split[1].strip()) >= 2:
+            yt_artist, yt_song = m_split[0].strip(), m_split[1].strip()
 
         headers = {"User-Agent": "JimmyNotch/2.0"}
         data: dict[str, Any] | None = None
 
-        # 1) Exact LRCLIB /api/get match (mirrors Linux jimmy_core/media.py)
-        if clean_title and clean_artist:
+        # 1) Exact LRCLIB /api/get candidates (handles both Spotify metadata & YouTube "Artist - Song" titles)
+        get_pairs: list[tuple[str, str]] = []
+        if yt_artist and yt_song:
+            get_pairs.append((yt_artist, yt_song))
+        if clean_artist and clean_title:
+            get_pairs.append((clean_artist, yt_song or clean_title))
+
+        for cand_artist, cand_title in get_pairs:
             try:
-                params = {"track_name": clean_title, "artist_name": clean_artist}
+                params = {"track_name": cand_title, "artist_name": cand_artist}
                 if album:
                     params["album_name"] = album
                 if dur > 0:
                     params["duration"] = str(dur)
                 req = urllib.request.Request("https://lrclib.net/api/get?" + urllib.parse.urlencode(params), headers=headers)
-                with urllib.request.urlopen(req, timeout=7) as r:
-                    data = json.loads(r.read().decode("utf-8"))
+                with urllib.request.urlopen(req, timeout=6) as r:
+                    d_try = json.loads(r.read().decode("utf-8"))
+                if isinstance(d_try, dict) and (d_try.get("syncedLyrics") or d_try.get("plainLyrics")):
+                    data = d_try
+                    break
             except Exception:
-                data = None
+                continue
 
-        # 2) Progressive LRCLIB /api/search fallbacks (artist+title -> first artist+title -> title only)
-        if not data or (not data.get("syncedLyrics") and not data.get("plainLyrics")):
-            first_artist = re.split(r"[,&x×]|\bfeat\.?\b|\bft\.?\b", clean_artist, flags=re.I)[0].strip()
+        # 2) Progressive LRCLIB /api/search fallbacks, preferring synced lyrics & closest duration
+        if not data:
+            first_artist = re.split(r"[,&x×]|\bfeat\.?\b|\bft\.?\b", yt_artist or clean_artist, flags=re.I)[0].strip()
+            song_only = yt_song or clean_title
             queries = [
-                f"{clean_artist} {clean_title}".strip(),
-                f"{first_artist} {clean_title}".strip(),
-                clean_title,
+                f"{yt_artist} {yt_song}".strip() if (yt_artist and yt_song) else "",
+                f"{clean_artist} {song_only}".strip(),
+                f"{first_artist} {song_only}".strip(),
+                song_only,
             ]
             seen_q: set[str] = set()
             for q in queries:
@@ -937,12 +955,17 @@ class WinCommandRouter:
                         "https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": q}),
                         headers=headers,
                     )
-                    with urllib.request.urlopen(req, timeout=7) as r:
+                    with urllib.request.urlopen(req, timeout=6) as r:
                         arr = json.loads(r.read().decode("utf-8"))
                     if isinstance(arr, list) and arr:
-                        hit = next((x for x in arr if x.get("syncedLyrics")), None) or arr[0]
-                        if hit.get("syncedLyrics") or hit.get("plainLyrics"):
-                            data = hit
+                        def _rank(item: dict[str, Any]) -> tuple[int, float]:
+                            has_sync = 0 if item.get("syncedLyrics") else (1 if item.get("plainLyrics") else 2)
+                            d_diff = abs(float(item.get("duration") or 0) - dur) if dur > 0 and item.get("duration") else 50.0
+                            return (has_sync, d_diff)
+
+                        best = sorted(arr, key=_rank)[0]
+                        if best.get("syncedLyrics") or best.get("plainLyrics"):
+                            data = best
                             break
                 except Exception:
                     continue
@@ -1289,6 +1312,7 @@ class WinCommandRouter:
             ]
             return json.dumps(
                 {
+                    "city": c_clean,
                     "tempC": round(cur["temperature_2m"]),
                     "feelsC": round(cur["apparent_temperature"]),
                     "hum": f"{int(cur['relative_humidity_2m'])}%",

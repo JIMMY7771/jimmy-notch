@@ -345,6 +345,7 @@ Item {
                 if (d.remaining) root.nextPrayerRem = String(d.remaining);
                 if (d.city && String(d.city) !== root.weatherCity) {
                     root.weatherCity = String(d.city);
+                    if (weatherProc.running) weatherProc.running = false;
                     root.refreshWeather(true);
                 }
             } catch (e) {}
@@ -358,6 +359,7 @@ Item {
             onRead: line => {
                 try {
                     var d = JSON.parse(line.trim());
+                    if (d.city) root.weatherCity = String(d.city);
                     if (typeof d.tempC === "number") root.weatherTempC = d.tempC;
                     if (typeof d.feelsC === "number") root.weatherFeelsC = d.feelsC;
                     root.weatherWind = String(d.wind || "");

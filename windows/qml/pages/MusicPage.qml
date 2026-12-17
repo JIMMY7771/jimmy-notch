@@ -71,6 +71,11 @@ Item {
             artColorProc.running = false;
             return;
         }
+        if (root.player && root.player.trackArtColor && u === root.player.trackArtUrl) {
+            root._artColorCache[u] = root.player.trackArtColor;
+            root.artAccent = root.player.trackArtColor;
+            return;
+        }
         if (root._artColorCache[u]) {
             root.artAccent = root._artColorCache[u];
             return;
@@ -147,6 +152,11 @@ Item {
         function onTrackArtUrlChanged() {
             root.resolveMissingArt();
             root.fetchArtColor();
+        }
+        function onTrackArtColorChanged() {
+            if (root.player && root.player.trackArtColor) {
+                root.artAccent = root.player.trackArtColor;
+            }
         }
         function onMetadataChanged() {
             root.resolveMissingArt();
@@ -500,6 +510,9 @@ Item {
             outputOpen = false;
         }
     }
+    onIsLiveChanged: {
+        if (!root.isLive && root.lyricsOpen) Qt.callLater(fetchLyrics);
+    }
     onLyricsOpenChanged: {
         if (lyricsOpen) {
             syncPosFromPlayer();
@@ -770,7 +783,7 @@ Item {
                         // Spotify-style Explicit [ E ] Badge (click toggles Lyrics)
                         Rectangle {
                             id: badgeRect
-                            visible: !!root.displayTitle && root.isMusicTrack
+                            visible: !!root.displayTitle && !root.isLive
                             width: 17; height: 17; radius: 3.5
                             color: root.lyricsOpen ? Qt.lighter(root.artAccent, 1.2) : (badgeH.hovered ? "#ffffff" : Qt.rgba(1, 1, 1, 0.80))
                             scale: badgeMa.pressed ? 0.86 : (badgeH.hovered ? 1.12 : 1.0)

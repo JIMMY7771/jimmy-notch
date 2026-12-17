@@ -148,7 +148,10 @@ class _LightFXClient:
         candidates = [
             "LightFX.dll",
             r"C:\Windows\System32\LightFX.dll",
+            r"C:\Windows\SysWOW64\LightFX.dll",
             r"C:\Program Files\Alienware\Alienware Command Center\LightFX.dll",
+            r"C:\Program Files\Alienware\Alienware Command Center\AlienFXSubSystem\LightFX.dll",
+            r"C:\Program Files\Alienware\Alienware FX\LightFX.dll",
             r"C:\Program Files (x86)\Alienware\Alienware Command Center\LightFX.dll",
         ]
         for path in candidates:
@@ -621,8 +624,10 @@ class UniversalKeyboardRGB:
             Path(r"C:\Program Files\OpenRGB\OpenRGB.exe"),
             Path(r"C:\Program Files\Alienware\Alienware Command Center\AWCC.exe"),
             Path(r"C:\Program Files\G-Helper\GHelper.exe"),
+            Path(r"C:\Program Files\Corsair\Corsair iCUE5 Software\iCUE.exe"),
             Path(r"C:\Program Files (x86)\Razer\Synapse3\WPFUI\Framework\Razer Synapse 3 Host\Razer Synapse 3.exe"),
             Path(r"C:\Program Files\SteelSeries\GG\SteelSeriesGG.exe"),
+            Path(r"C:\Program Files (x86)\MSI\MSI Center\MSI Center.exe"),
         ]
         for exe in candidates:
             if exe.is_file():

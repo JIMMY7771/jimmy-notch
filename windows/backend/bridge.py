@@ -363,11 +363,18 @@ class NotchBackend(QObject):
             player = QMediaPlayer(self)
             player.setAudioOutput(audio)
 
-            def _on_state(st):
-                if st == QMediaPlayer.PlaybackState.StoppedState:
+            def _on_media_status(st):
+                if st in (
+                    QMediaPlayer.MediaStatus.EndOfMedia,
+                    QMediaPlayer.MediaStatus.InvalidMedia,
+                ):
                     self._router.on_adhan_finished()
 
-            player.playbackStateChanged.connect(_on_state)
+            def _on_err(_err, _msg=""):
+                self._router.on_adhan_finished()
+
+            player.mediaStatusChanged.connect(_on_media_status)
+            player.errorOccurred.connect(_on_err)
             self._adhan_audio = audio
             self._adhan_player = player
             return player

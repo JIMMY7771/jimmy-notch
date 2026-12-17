@@ -29,6 +29,7 @@ QtObject {
                 _livePlayer.trackArtist = String(m.artist || "");
                 _livePlayer.trackAlbum = String(m.album || "");
                 _livePlayer.trackArtUrl = String(m.artUrl || "");
+                _livePlayer.trackArtColor = String(m.artColor || "");
                 _livePlayer.canSeek = Boolean(m.canSeek);
                 if (typeof m.length === "number") _livePlayer.length = m.length;
                 if (typeof m.position === "number") {

@@ -23,6 +23,7 @@ pyinstaller `
   --hidden-import "comtypes.stream" `
   --hidden-import "winrt.windows.media.control" `
   --hidden-import "winrt.windows.storage.streams" `
+  --hidden-import "winrt.windows.devices.geolocation" `
   main.py
 
 Write-Host "`nDone! Run: dist\JimmyNotch\JimmyNotch.exe" -ForegroundColor Green
