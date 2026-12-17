@@ -46,6 +46,7 @@ def main() -> None:
     screen_lines: list[str] = ["Jimmy Termi-Notch ready. Type commands below:"]
     line_buf = ""
     cursor = 0
+    cmd_busy = False
     history: list[str] = []
     hist_idx = -1
     lock = threading.Lock()
@@ -59,6 +60,7 @@ def main() -> None:
             "html": _render_html(screen_lines, short_prompt(), line_buf, cursor, rows),
             "alt": False,
             "cmd": shell_name,
+            "empty": len(line_buf) == 0,
             "cwd": cwd,
             "cols": cols,
             "rows": rows,
@@ -67,55 +69,59 @@ def main() -> None:
         sys.stdout.flush()
 
     def run_cmd(raw_cmd: str) -> None:
-        nonlocal cwd
+        nonlocal cwd, cmd_busy
         cmd = raw_cmd.strip()
         screen_lines.append(short_prompt() + raw_cmd)
         if not cmd:
+            cmd_busy = False
             emit()
             return
-        history.append(raw_cmd)
-        low = cmd.lower()
-        if low in ("cls", "clear"):
-            screen_lines.clear()
-            emit()
-            return
-        if low == "cd" or low.startswith("cd "):
-            target = cmd[2:].strip().strip('"').strip("'")
-            new_dir = os.path.expanduser("~") if not target else os.path.abspath(os.path.join(cwd, os.path.expanduser(target)))
-            if os.path.isdir(new_dir):
-                cwd = new_dir
-            else:
-                screen_lines.append(f"cd: directory not found: {target}")
-            emit()
-            return
-
-        argv = (
-            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", cmd]
-            if IS_WINDOWS
-            else ["sh", "-c", cmd]
-        )
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        try:
-            proc = subprocess.run(
-                argv,
-                cwd=cwd,
-                capture_output=True,
-                text=True,
-                timeout=20,
-                errors="replace",
-                creationflags=flags,
-            )
-            combined = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip("\r\n")
-            if combined:
-                for ln in combined.splitlines()[-80:]:
-                    screen_lines.append(ln.rstrip("\r"))
-        except subprocess.TimeoutExpired:
-            screen_lines.append("[timed out after 20s]")
-        except Exception as e:
-            screen_lines.append(f"Error: {e}")
-        if len(screen_lines) > 120:
-            del screen_lines[:-120]
+        cmd_busy = True
         emit()
+        try:
+            history.append(raw_cmd)
+            low = cmd.lower()
+            if low in ("cls", "clear"):
+                screen_lines.clear()
+                return
+            if low == "cd" or low.startswith("cd "):
+                target = cmd[2:].strip().strip('"').strip("'")
+                new_dir = os.path.expanduser("~") if not target else os.path.abspath(os.path.join(cwd, os.path.expanduser(target)))
+                if os.path.isdir(new_dir):
+                    cwd = new_dir
+                else:
+                    screen_lines.append(f"cd: directory not found: {target}")
+                return
+
+            argv = (
+                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", cmd]
+                if IS_WINDOWS
+                else ["sh", "-c", cmd]
+            )
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            try:
+                proc = subprocess.run(
+                    argv,
+                    cwd=cwd,
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                    errors="replace",
+                    creationflags=flags,
+                )
+                combined = ((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")).strip("\r\n")
+                if combined:
+                    for ln in combined.splitlines()[-80:]:
+                        screen_lines.append(ln.rstrip("\r"))
+            except subprocess.TimeoutExpired:
+                screen_lines.append("[timed out after 20s]")
+            except Exception as e:
+                screen_lines.append(f"Error: {e}")
+            if len(screen_lines) > 120:
+                del screen_lines[:-120]
+        finally:
+            cmd_busy = False
+            emit()
 
     emit()
 

@@ -55,7 +55,7 @@ QtObject {
     }
 
     function _launch() {
-        if (_active) return;
+        if (!running || _active) return;
         var cmdList = Array.isArray(command) ? command : (command ? [command] : []);
         if (cmdList.length === 0) {
             _updating = true;

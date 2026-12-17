@@ -240,6 +240,8 @@ Window {
     function stepPage(delta) {
         if (!root.expanded || root.hasCard) return;
         closeTimer.stop();
+        if (root.pageIdx === 11 && termiLoader.item) termiLoader.item.blurInput();
+        if (root.pageIdx === 1 && root.askItem) root.askItem.blurInput();
         root.pageIdx = (root.pageIdx + root.pageCount + delta) % root.pageCount;
         if (root.pageIdx === 11 && !root.termiLoaded) root.termiLoaded = true;
         if (root.pageIdx === 8 && !root.socialUnlocked) {
@@ -678,16 +680,6 @@ Window {
                 termiLoader.item.focusInput();
             }
         }
-    }
-
-    Connections {
-        target: termiLoader.item
-        function onRequestFocus() {
-            root.requestKeyboardFocus();
-            termiFocusDelay.restart();
-        }
-        function onPrevPageRequested() { root.stepPage(-1); }
-        function onNextPageRequested() { root.stepPage(1); }
     }
 
     Connections {
@@ -1897,6 +1889,16 @@ Window {
                             visible: root.expanded && root.pageIdx === 11
                             source: "pages/TermiNotchPage.qml"
                             onLoaded: {
+                                item.requestFocus.connect(() => {
+                                    root.requestKeyboardFocus();
+                                    termiFocusDelay.restart();
+                                });
+                                item.prevPageRequested.connect(() => root.stepPage(-1));
+                                item.nextPageRequested.connect(() => root.stepPage(1));
+                                item.inputFocusedChanged.connect(() => {
+                                    if (item.inputFocused) root.requestKeyboardFocus();
+                                    else if (root.expanded) expandedContent.forceActiveFocus();
+                                });
                                 if (root.expanded && root.pageIdx === 11) {
                                     root.requestKeyboardFocus();
                                     termiFocusDelay.restart();

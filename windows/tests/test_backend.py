@@ -173,6 +173,44 @@ class TestJimmyNotchWindowsBackend(unittest.TestCase):
                 gmail_win.gmail_remove("alice@gmail.com")
                 self.assertEqual(gmail_win.gmail_status()["email"], "bob@gmail.com")
 
+    def test_term_win_interactive_protocol_and_empty_state(self):
+        import json
+        import subprocess
+        import sys
+
+        term_py = Path(__file__).resolve().parent.parent / "backend" / "term_win.py"
+        proc = subprocess.Popen(
+            [sys.executable, "-u", str(term_py), "68", "12"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+            first = json.loads(proc.stdout.readline())
+            self.assertTrue(first["empty"])
+            self.assertIn(first["cmd"], ("powershell", "sh"))
+
+            # Type 'a' -> empty becomes False
+            proc.stdin.write(json.dumps({"type": "key", "hex": "61"}) + "\n")
+            proc.stdin.flush()
+            after_type = json.loads(proc.stdout.readline())
+            self.assertFalse(after_type["empty"])
+
+            # Backspace 'a' -> empty returns to True so arrow keys switch pages again
+            proc.stdin.write(json.dumps({"type": "key", "hex": "7f"}) + "\n")
+            proc.stdin.flush()
+            after_bs = json.loads(proc.stdout.readline())
+            self.assertTrue(after_bs["empty"])
+        finally:
+            for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                if pipe is not None:
+                    pipe.close()
+            proc.kill()
+            proc.wait(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()

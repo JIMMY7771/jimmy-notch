@@ -16,11 +16,18 @@ Item {
     property string activeCmd: ""
     property bool inTui: false
     property bool _hasTyped: false
+    property bool promptEmpty: true
     onInTuiChanged: {
         if (!inTui) _hasTyped = false;
         Qt.callLater(computeGrid);
     }
-    property bool running: inTui || (activeCmd !== "" && activeCmd !== "fish" && activeCmd !== "bash" && activeCmd !== "zsh")
+    readonly property bool _isIdleShell: {
+        var c = (activeCmd || "").toLowerCase();
+        return c === "" || c === "fish" || c === "bash" || c === "zsh" || c === "sh"
+            || c === "powershell" || c === "powershell.exe" || c === "pwsh" || c === "pwsh.exe"
+            || c === "cmd" || c === "cmd.exe";
+    }
+    property bool running: inTui || !_isIdleShell
     property bool inputFocused: termScope.activeFocus
     property bool hasOutput: true
 
@@ -155,6 +162,10 @@ Item {
                     if (d.html !== undefined) screenText.text = d.html;
                     if (d.alt !== undefined) root.inTui = Boolean(d.alt);
                     if (d.cmd !== undefined) root.activeCmd = String(d.cmd);
+                    if (d.empty !== undefined) {
+                        root.promptEmpty = Boolean(d.empty);
+                        root._hasTyped = !root.promptEmpty;
+                    }
                     if (d.cwd) root.cwd = String(d.cwd);
                 } catch (e) {}
             }
@@ -238,6 +249,12 @@ Item {
             if (event.key === Qt.Key_Escape) {
                 if (root.inTui || root.running) {
                     root.sendHex("1b");
+                    event.accepted = true;
+                } else if (root._hasTyped || !root.promptEmpty) {
+                    // Clear current draft line & unfocus so Left/Right immediately switch pages
+                    root._hasTyped = false;
+                    root.sendHex("15");
+                    termScope.focus = false;
                     event.accepted = true;
                 } else {
                     termScope.focus = false;
