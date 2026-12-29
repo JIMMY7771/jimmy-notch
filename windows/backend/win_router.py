@@ -1144,10 +1144,66 @@ class WinCommandRouter:
                 disk_pct = int(round(psutil.disk_usage(root_d).percent))
             except Exception:
                 disk_pct = 0
+            agy_home = Path.home() / ".gemini" / "antigravity-cli"
+            agy: dict[str, Any] = {"installed": agy_home.is_dir() or bool(shutil.which("agy")), "pools": [], "has_quota": False}
+            for cand in (
+                Path.home() / ".local" / "state" / "jimmy" / "agy-statusline.json",
+                Path(os.environ.get("LOCALAPPDATA") or "") / "JimmyNotch" / "agy-statusline.json",
+                Path.home() / ".local" / "state" / "omarchy" / "agents" / "agy-statusline.json",
+            ):
+                if cand.is_file():
+                    try:
+                        raw_d = json.loads(cand.read_text(encoding="utf-8"))
+                        if isinstance(raw_d, dict):
+                            agy.update(raw_d)
+                            agy["installed"] = True
+                            q = raw_d.get("quota") if isinstance(raw_d.get("quota"), dict) else {}
+                            pools = []
+                            now_ts = time.time()
+                            for pk, pl in (("gemini-5h", "G-5h"), ("gemini-weekly", "G-Wk"), ("3p-weekly", "3P-Wk")):
+                                b = q.get(pk) if isinstance(q.get(pk), dict) else None
+                                if not b:
+                                    continue
+                                frac = float(b.get("remaining_fraction", 1.0))
+                                rsec = int(b.get("reset_in_seconds") or 0)
+                                riso = str(b.get("reset_time") or "").strip()
+                                if riso:
+                                    try:
+                                        live_s = int(datetime.fromisoformat(riso.replace("Z", "+00:00")).timestamp() - now_ts)
+                                        if live_s <= 0:
+                                            frac, rsec = 1.0, 0
+                                        else:
+                                            rsec = live_s
+                                    except Exception:
+                                        pass
+                                rem = max(0, min(100, round(frac * 100)))
+                                pools.append({"key": pk, "label": pl, "remPct": rem, "usedPct": max(0, 100 - rem), "reset": f"{rsec // 3600}h{(rsec % 3600) // 60:02d}m" if rsec >= 3600 else (f"{rsec // 60}m" if rsec > 0 else "Ready"), "reset_sec": rsec})
+                            agy["pools"] = pools
+                            agy["has_quota"] = bool(pools)
+                            if pools:
+                                agy["model_remaining_pct"] = pools[0]["remPct"]
+                                agy["model_reset"] = pools[0]["reset"]
+                            cw = raw_d.get("context_window") if isinstance(raw_d.get("context_window"), dict) else {}
+                            if cw:
+                                agy["context_used"] = int(cw.get("total_input_tokens") or 0)
+                                agy["context_limit"] = int(cw.get("context_window_size") or 0)
+                                agy["context_pct"] = min(100, round(float(cw.get("used_percentage") or 0)))
+                                agy["output_tokens"] = int(cw.get("total_output_tokens") or 0)
+                            break
+                    except Exception:
+                        pass
+            if (agy_home / "settings.json").is_file() and not agy.get("active_model"):
+                try:
+                    st = json.loads((agy_home / "settings.json").read_text(encoding="utf-8"))
+                    if st.get("model"):
+                        agy["active_model"] = str(st["model"])
+                except Exception:
+                    pass
             return json.dumps(
                 {
                     "claude": [],
-                    "opencode": {"ok": True, "model": "claude-opus-4-5", "provider": "windows", "contextUsed": 0, "contextLimit": 200000, "today": {"requests": 0, "total": 0}, "hour": {"requests": 0, "ceiling": 144}},
+                    "agy": agy,
+                    "opencode": {"ok": False},
                     "health": {"cpuTemp": int(round(42 + psutil.cpu_percent(interval=None) * 0.35)), "ramPct": int(round(vm.percent)), "diskPct": disk_pct},
                 }
             )

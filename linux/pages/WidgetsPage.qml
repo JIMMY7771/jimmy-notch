@@ -331,24 +331,34 @@ Item {
         }
     }
 
+    function _applyAthanMeta(raw) {
+        try {
+            var d = JSON.parse(raw || "{}");
+            if (d.hijri) root.hijriLabel = String(d.hijri);
+            if (d.next) root.nextPrayerName = String(d.next);
+            if (d.nextTime) root.nextPrayerTime = String(d.nextTime);
+            if (d.remaining) root.nextPrayerRem = String(d.remaining);
+            if (d.city && String(d.city) !== root.weatherCity) {
+                root.weatherCity = String(d.city);
+                root.refreshWeather(true);
+            }
+        } catch (e) {}
+    }
+
     FileView {
         id: metaAthanFile
-        path: Quickshell.env("HOME") + "/.local/share/caelestia-athan/bar.json"
+        path: Quickshell.env("HOME") + "/.local/share/jimmy/athan/bar.json"
         watchChanges: true; blockLoading: true; printErrors: false
         onFileChanged: metaAthanFile.reload()
-        onLoaded: {
-            try {
-                var d = JSON.parse(metaAthanFile.text() || "{}");
-                if (d.hijri) root.hijriLabel = String(d.hijri);
-                if (d.next) root.nextPrayerName = String(d.next);
-                if (d.nextTime) root.nextPrayerTime = String(d.nextTime);
-                if (d.remaining) root.nextPrayerRem = String(d.remaining);
-                if (d.city && String(d.city) !== root.weatherCity) {
-                    root.weatherCity = String(d.city);
-                    root.refreshWeather(true);
-                }
-            } catch (e) {}
-        }
+        onLoaded: root._applyAthanMeta(metaAthanFile.text())
+    }
+
+    FileView {
+        id: metaCaelestiaAthanFile
+        path: Quickshell.env("HOME") + "/.local/share/caelestia-athan/bar.json"
+        watchChanges: true; blockLoading: true; printErrors: false
+        onFileChanged: metaCaelestiaAthanFile.reload()
+        onLoaded: if (!metaAthanFile.text()) root._applyAthanMeta(metaCaelestiaAthanFile.text())
     }
 
     Process {

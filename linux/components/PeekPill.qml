@@ -511,6 +511,12 @@ Item {
                 fillMode: Image.PreserveAspectFit
                 mipmap: true
                 smooth: true
+                onStatusChanged: {
+                    if (status === Image.Error) {
+                        var fb = Qt.resolvedUrl("../assets/notifs/" + root.assetForIcon(root.iconText, root.title, root.trailing) + ".png");
+                        if (String(source) !== String(fb)) source = fb;
+                    }
+                }
             }
         }
 

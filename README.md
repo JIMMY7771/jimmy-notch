@@ -78,29 +78,31 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ### Arch Linux / Hyprland (Wayland)
 
-#### Prerequisites
+#### One-Line Install (Recommended — Auto-installs Dependencies, Fonts & Service)
 ```bash
-# Core dependencies (Arch Linux)
-yay -S quickshell-git python-pillow python-keyring pipewire wireplumber networkmanager
-
-# Optional (media, clipboard, screenshots, OCR, PDF, sandbox)
-sudo pacman -S playerctl wl-clipboard grim slurp tesseract poppler bubblewrap yt-dlp
+curl -fsSL https://raw.githubusercontent.com/JIMMY7771/jimmy-notch/main/linux/install.sh | bash
 ```
 
-#### One-Line Install
-```bash
-JIMMY_REPO="JIMMY7771/jimmy-notch" bash -c "$(curl -fsSL https://raw.githubusercontent.com/JIMMY7771/jimmy-notch/main/linux/install.sh)"
-```
+What `install.sh` handles automatically on any Arch Linux PC:
+1. Installs **all** required Qt6, icon themes, audio, hardware, and utility packages (`qt6-multimedia`, `qt6-multimedia-ffmpeg`, `qt6-svg`, `qt6-5compat`, `papirus-icon-theme`, `hicolor-icon-theme`, `adwaita-icon-theme`, `python-pillow`, `python-keyring`, `pipewire`, `wireplumber`, `pipewire-pulse`, `networkmanager`, `bluez`, `bluez-utils`, `brightnessctl`, `playerctl`, `wl-clipboard`, `fontconfig`, `noto-fonts`, `noto-fonts-emoji`, `libcanberra`, `libnotify`, `power-profiles-daemon`, `lm_sensors`, `openrgb`, `grim`, `slurp`, `tesseract`, `poppler`, `bubblewrap`, `yt-dlp`, `mpv`, `tmux`) and `quickshell-git` (via `yay`/`paru`).
+2. Installs the bundled **`Material Symbols Rounded`** icon font and **`SF Pro`** UI fonts to both `~/.config/quickshell/jimmy/assets/fonts/` and `~/.local/share/fonts/jimmy-notch/` (so icons and typography align identically on every PC).
+3. Auto-detects **any PC's keyboard lighting & RGB** (Alienware FX, ASUS ROG/TUF `asusctl`, OpenRGB, OpenRazer, and Linux kernel sysfs keyboard backlights) + universal CPU/GPU temps, fans, and power profiles.
+4. Auto-wires real **Antigravity CLI** live quota & session telemetry (when `agy` is installed) + portable Prayer Times, RAM Monitor, Keep Awake, and `systemd --user` auto-start (`jimmy.service`).
 
-#### Manual Install
+#### Manual Install (from Git Clone)
 ```bash
 git clone https://github.com/JIMMY7771/jimmy-notch.git
-cp -r jimmy-notch/linux ~/.config/quickshell/jimmy
-qs -c jimmy
+cd jimmy-notch
+bash ./linux/install.sh --local
 ```
 
-#### Useful Hyprland Keybinds (optional)
+#### Useful Hyprland Config (optional)
 ```ini
+# Prevent global blur/animation rules from drawing a box behind the notch
+layerrule = noanim, jimmy-notch
+layerrule = noblur, jimmy-notch
+
+# Keybinds
 bind = SUPER, N, exec, qs ipc -c jimmy call notch toggleIsland
 bind = SUPER, A, exec, qs ipc -c jimmy call notch openAsk
 bind = SUPER, H, exec, qs ipc -c jimmy call notch openPage hub

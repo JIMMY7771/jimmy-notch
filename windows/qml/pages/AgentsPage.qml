@@ -155,60 +155,75 @@ Item {
         var pG5 = findPool("gemini-5h");
         var pGw = findPool("gemini-weekly");
         var p3w = findPool("3p-weekly");
+        var agyInstalled = Boolean(agyData && agyData.installed);
+        var agyHasQuota = Boolean(agyData && agyData.has_quota) || Boolean(pG5) || (agyData.model_remaining_pct !== undefined);
 
         var agyOuter = pG5 ? Number(pG5.remPct)
             : (agyData.model_remaining_pct !== undefined ? Number(agyData.model_remaining_pct)
-            : (agyData.live_g5h_pct !== undefined ? Number(agyData.live_g5h_pct) : 100));
-        var agyInner = pGw ? Number(pGw.remPct) : Math.max(0, 100 - agyCtxPct);
+            : (agyData.live_g5h_pct !== undefined ? Number(agyData.live_g5h_pct) : 0));
+        var agyInner = pGw ? Number(pGw.remPct) : (agyHasQuota ? Math.max(0, 100 - agyCtxPct) : 0);
         var agyTierRaw = String(agyData.plan_tier || "").trim();
-        var agyBadge = agyTierRaw ? agyTierRaw.replace(/^Google\s+AI\s+/i, "") : "CLI";
-        var agyModelName = String(agyData.active_model || (agyData.model && agyData.model.display_name) || "Antigravity");
+        var agyBadge = agyTierRaw ? agyTierRaw.replace(/^Google\s+AI\s+/i, "") : (agyInstalled ? "CLI" : "Off");
+        var agyModelName = String(agyData.active_model || (agyData.model && agyData.model.display_name) || (agyInstalled ? "Antigravity CLI" : "Not installed"));
         var agySub = [String(agyData.email || ""), agyData.version ? ("v" + agyData.version) : ""].filter(Boolean).join(" · ");
 
-        var agyMetrics = [
-            {
+        var agyMetrics = [];
+        if (agyHasQuota) {
+            agyMetrics.push({
                 label: "5-hour",
                 pct: agyOuter,
                 rightText: agyOuter + "% left",
                 subText: fmtReset(pG5 ? pG5.reset : agyData.model_reset, true),
                 col: agyOuter <= 15 ? "#FF6961" : "#5B9BFF",
                 pace: pG5 ? paceFrac(pG5.reset_sec, 18000) : -1
-            },
-            {
-                label: "Weekly",
-                pct: agyInner,
-                rightText: agyInner + "% left",
-                subText: pGw ? fmtReset(pGw.reset, true) : "Weekly pool",
-                col: agyInner <= 15 ? "#FF6961" : "#4B82EA",
-                pace: pGw ? paceFrac(pGw.reset_sec, 604800) : -1
+            });
+            if (pGw) {
+                agyMetrics.push({
+                    label: "Weekly",
+                    pct: agyInner,
+                    rightText: agyInner + "% left",
+                    subText: fmtReset(pGw.reset, true),
+                    col: agyInner <= 15 ? "#FF6961" : "#4B82EA",
+                    pace: paceFrac(pGw.reset_sec, 604800)
+                });
             }
-        ];
-        if (p3w) {
-            var p3Pct = Number(p3w.remPct || 0);
+            if (p3w) {
+                var p3Pct = Number(p3w.remPct || 0);
+                agyMetrics.push({
+                    label: "3P Weekly",
+                    pct: p3Pct,
+                    rightText: p3Pct + "% left",
+                    subText: fmtReset(p3w.reset, true),
+                    col: p3Pct <= 15 ? "#FF6961" : "#F2995E",
+                    pace: paceFrac(p3w.reset_sec, 604800)
+                });
+            }
             agyMetrics.push({
-                label: "3P Weekly",
-                pct: p3Pct,
-                rightText: p3Pct + "% left",
-                subText: fmtReset(p3w.reset, true),
-                col: p3Pct <= 15 ? "#FF6961" : "#F2995E",
-                pace: paceFrac(p3w.reset_sec, 604800)
+                label: "Context",
+                pct: agyCtxLim > 0 ? Math.max(0, 100 - agyCtxPct) : 0,
+                rightText: agyCtxLim > 0 ? (Math.max(0, 100 - agyCtxPct) + "% free") : "--",
+                subText: (agyCtxLim > 0 ? (fmtNum(agyCtxUsed) + " / " + fmtNum(agyCtxLim)) : "No active session")
+                    + (Number(agyData.output_tokens || 0) > 0 ? (" · Out " + fmtNum(agyData.output_tokens)) : ""),
+                col: agyCtxPct >= 85 ? "#FF6961" : "#818CF8",
+                pace: -1
+            });
+        } else {
+            agyMetrics.push({
+                label: "Status",
+                pct: 0,
+                rightText: agyInstalled ? "Idle" : "--",
+                subText: agyInstalled ? "Run agy to sync live quota" : "Antigravity CLI not detected",
+                col: "#5B9BFF",
+                pace: -1
             });
         }
-        agyMetrics.push({
-            label: "Context",
-            pct: Math.max(0, 100 - agyCtxPct),
-            rightText: Math.max(0, 100 - agyCtxPct) + "% free",
-            subText: (agyCtxLim > 0 ? (fmtNum(agyCtxUsed) + " / " + fmtNum(agyCtxLim)) : "--")
-                + (Number(agyData.output_tokens || 0) > 0 ? (" · Out " + fmtNum(agyData.output_tokens)) : ""),
-            col: agyCtxPct >= 85 ? "#FF6961" : "#818CF8",
-            pace: -1
-        });
 
-        var ocOuter = ocData.left_pct !== undefined ? Number(ocData.left_pct) : 100;
+        var ocHasData = Boolean(ocData && (ocData.ok || (Array.isArray(ocData.sessions) && ocData.sessions.length > 0)));
+        var ocOuter = ocHasData ? (ocData.left_pct !== undefined ? Number(ocData.left_pct) : 100) : 0;
         var ocCtx = Number(ocData.context_pct || 0);
-        var ocInner = Math.max(0, 100 - ocCtx);
-        var ocModelFull = String(ocData.model || "OpenCode");
-        var ocBadge = ocModelFull.replace(/-free$/i, "").replace(/-flash$/i, "");
+        var ocInner = ocHasData ? Math.max(0, 100 - ocCtx) : 0;
+        var ocModelFull = String(ocData.model || (ocHasData ? "OpenCode" : "Not detected"));
+        var ocBadge = ocHasData ? ocModelFull.replace(/-free$/i, "").replace(/-flash$/i, "") : "Off";
         if (ocBadge.length > 16) ocBadge = ocBadge.slice(0, 16);
 
         var ocToday = ocData.today || ({});

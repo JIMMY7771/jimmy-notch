@@ -106,9 +106,11 @@ def stats_text() -> str:
 
 
 def salat_text() -> str:
-    bar_file = Path.home() / ".local" / "share" / "caelestia-athan" / "bar.json"
+    bar_file = Path.home() / ".local" / "share" / "jimmy" / "athan" / "bar.json"
     if not bar_file.exists():
-        return "Salat data unavailable (caelestia-athan not found)."
+        bar_file = Path.home() / ".local" / "share" / "caelestia-athan" / "bar.json"
+    if not bar_file.exists():
+        return "Salat data unavailable (open Prayer page to sync)."
     try:
         d = json.loads(bar_file.read_text(encoding="utf-8"))
         city = d.get("city") or "Khouribga"
@@ -635,10 +637,23 @@ def get_agents_snapshot() -> dict:
             pass
 
     agy = {}
-    agy_file = Path.home() / ".local" / "state" / "omarchy" / "agents" / "agy-statusline.json"
-    if agy_file.exists():
+    agy_home = Path.home() / ".gemini" / "antigravity-cli"
+    agy_installed = agy_home.is_dir() or bool(shutil.which("agy")) or (Path.home() / ".local" / "bin" / "agy").is_file()
+    agy["installed"] = agy_installed
+
+    state_root = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
+    agy_candidates = [
+        state_root / "jimmy" / "agy-statusline.json",
+        state_root / "omarchy" / "agents" / "agy-statusline.json",
+    ]
+    existing_agy = [p for p in agy_candidates if p.is_file()]
+    agy_file = max(existing_agy, key=lambda p: p.stat().st_mtime) if existing_agy else None
+    if agy_file:
         try:
-            agy = json.loads(agy_file.read_text())
+            loaded = json.loads(agy_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                agy.update(loaded)
+                agy["installed"] = True
             agy_age = max(0, int(now - agy_file.stat().st_mtime))
             agy["age_sec"] = agy_age
             agy["is_active"] = bool(agy_age < 45 and str(agy.get("agent_state") or "idle").lower() != "idle")
@@ -651,6 +666,30 @@ def get_agents_snapshot() -> dict:
                 agy["context_limit"] = c_lim
                 agy["context_pct"] = min(100, round(float(c_pct))) if c_pct is not None else (min(100, round(100 * c_used / c_lim)) if c_lim > 0 else 0)
                 agy["output_tokens"] = int(cw.get("total_output_tokens") or 0)
+        except Exception:
+            pass
+
+    # Fallback: read real Antigravity CLI session count & latest session from conversation_summaries.db
+    agy_db = agy_home / "conversation_summaries.db"
+    if agy_db.is_file():
+        try:
+            import sqlite3
+            con = sqlite3.connect(f"file:{agy_db}?mode=ro", uri=True, timeout=1.0)
+            cnt_row = con.execute(
+                "SELECT COUNT(*) FROM conversation_summaries WHERE step_count > 0 AND (parent_conversation_id IS NULL OR parent_conversation_id = '')"
+            ).fetchone()
+            agy["session_count"] = int(cnt_row[0] or 0) if cnt_row else 0
+            latest_row = con.execute(
+                "SELECT conversation_id, title, step_count FROM conversation_summaries WHERE step_count > 0 AND (parent_conversation_id IS NULL OR parent_conversation_id = '') ORDER BY last_modified_time DESC LIMIT 1"
+            ).fetchone()
+            con.close()
+            if latest_row:
+                if not agy.get("session_id"):
+                    agy["session_id"] = str(latest_row[0] or "")
+                if not agy.get("conversation_title") and latest_row[1]:
+                    agy["conversation_title"] = str(latest_row[1])[:72]
+                if not agy.get("steps") and latest_row[2]:
+                    agy["steps"] = int(latest_row[2] or 0)
         except Exception:
             pass
 
@@ -776,39 +815,76 @@ def get_agents_snapshot() -> dict:
         except Exception:
             pass
 
-    def _pool_info(key: str, label: str) -> dict:
-        b = q.get(key) if isinstance(q.get(key), dict) else {}
-        rem = round(float(b.get("remaining_fraction", 0)) * 100) if b else 0
+    def _pool_info(key: str, label: str) -> dict | None:
+        b = q.get(key) if isinstance(q.get(key), dict) else None
+        if not b:
+            return None
+        rem_frac = float(b.get("remaining_fraction", 1.0))
+        rst_sec = int(b.get("reset_in_seconds") or 0)
+        rst_iso = str(b.get("reset_time") or "").strip()
+        if rst_iso:
+            try:
+                from datetime import datetime
+                ts_rst = datetime.fromisoformat(rst_iso.replace("Z", "+00:00")).timestamp()
+                live_sec = int(ts_rst - now)
+                if live_sec <= 0:
+                    # Quota window already reset since the statusline snapshot was written
+                    rem_frac = 1.0
+                    rst_sec = 0
+                else:
+                    rst_sec = live_sec
+            except Exception:
+                pass
+        elif agy.get("age_sec") and rst_sec > 0:
+            live_sec = rst_sec - int(agy.get("age_sec") or 0)
+            if live_sec <= 0:
+                rem_frac = 1.0
+                rst_sec = 0
+            else:
+                rst_sec = live_sec
+        rem = max(0, min(100, round(rem_frac * 100)))
         return {
             "key": key,
             "label": label,
             "remPct": rem,
             "usedPct": max(0, 100 - rem),
-            "reset": _fmt_rst(b.get("reset_in_seconds")) if b else "",
-            "reset_sec": int(b.get("reset_in_seconds") or 0) if b else 0,
+            "reset": _fmt_rst(rst_sec) if rst_sec > 0 else "Ready",
+            "reset_sec": rst_sec,
         }
 
     active_model = str(agy.get("active_model") or (agy.get("model") or {}).get("display_name") or "")
     agy["active_model"] = active_model
     q = agy.get("quota") if isinstance(agy.get("quota"), dict) else {}
+    pools = []
     if q:
-        p_g5 = _pool_info("gemini-5h", "G-5h")
-        p_gw = _pool_info("gemini-weekly", "G-Wk")
-        p_ar = _pool_info("gemini-argon-wtu-weekly", "Argon")
-        p_3p = _pool_info("3p-weekly", "3P-Wk")
-        p_3p5 = _pool_info("3p-5h", "3P-5h")
-        agy["pools"] = [p_g5, p_gw, p_ar, p_3p, p_3p5]
+        for pk, pl in (
+            ("gemini-5h", "G-5h"),
+            ("gemini-weekly", "G-Wk"),
+            ("gemini-argon-wtu-weekly", "Argon"),
+            ("3p-weekly", "3P-Wk"),
+            ("3p-5h", "3P-5h"),
+        ):
+            info = _pool_info(pk, pl)
+            if info:
+                pools.append(info)
+    agy["pools"] = pools
+    agy["has_quota"] = bool(pools)
+    if pools:
+        pmap = {p["key"]: p for p in pools}
         m_low = active_model.lower()
+        active_pool = None
         if "claude" in m_low or "opus" in m_low or "sonnet" in m_low:
-            active_pool = p_3p if p_3p["remPct"] <= p_3p5["remPct"] else p_3p5
-        elif "argon" in m_low:
-            active_pool = p_ar if p_ar["remPct"] <= p_g5["remPct"] else p_g5
-        else:
-            active_pool = p_g5
+            cands = [pmap[k] for k in ("3p-weekly", "3p-5h") if k in pmap]
+            if cands:
+                active_pool = min(cands, key=lambda x: x["remPct"])
+        elif "argon" in m_low and "gemini-argon-wtu-weekly" in pmap:
+            active_pool = pmap["gemini-argon-wtu-weekly"]
+        if not active_pool:
+            active_pool = pmap.get("gemini-5h") or pools[0]
         agy["model_remaining_pct"] = active_pool["remPct"]
         agy["model_used_pct"] = active_pool["usedPct"]
         agy["model_reset"] = active_pool["reset"]
-        agy["quota_summary"] = f"G-5h {p_g5['remPct']}% · G-Wk {p_gw['remPct']}% · Argon {p_ar['remPct']}% · 3P {p_3p['remPct']}%"
+        agy["quota_summary"] = " · ".join(f"{p['label']} {p['remPct']}%" for p in pools)
 
     agy_acc_bin = Path.home() / ".local" / "bin" / "agy-accounts"
     if agy_acc_bin.exists():
@@ -916,7 +992,8 @@ def cmd_focus_agent(args):
     except Exception:
         pass
     cmd_bin = str(Path.home() / ".local" / "bin" / target) if (Path.home() / ".local" / "bin" / target).exists() else target
-    subprocess.Popen(["foot", "-e", cmd_bin], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    term = next((t for t in [os.environ.get("TERMINAL", ""), "foot", "kitty", "alacritty", "ghostty", "wezterm", "konsole", "gnome-terminal", "xterm"] if t and shutil.which(t)), "foot")
+    subprocess.Popen([term, "-e", cmd_bin], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _short_dir_label(path_str: str) -> str:
@@ -1034,14 +1111,16 @@ def cmd_resume_session(args):
     local_bin = Path.home() / ".local" / "bin" / bin_name
     cmd_bin = str(local_bin) if local_bin.exists() else bin_name
 
-    if not sid or sid == "__new__":
-        cmd = ["foot", "-D", wdir, "-e", cmd_bin]
-    elif agent == "agy":
-        cmd = ["foot", "-D", wdir, "-e", cmd_bin, "--resume", sid]
+    term = next((t for t in [os.environ.get("TERMINAL", ""), "foot", "kitty", "alacritty", "ghostty", "wezterm", "konsole", "gnome-terminal", "xterm"] if t and shutil.which(t)), "foot")
+    args_tail = [cmd_bin] if (not sid or sid == "__new__") else ([cmd_bin, "--resume", sid] if agent == "agy" else [cmd_bin, "-s", sid])
+    if term == "foot":
+        cmd = [term, "-D", wdir, "-e", *args_tail]
+    elif term in ("kitty", "alacritty"):
+        cmd = [term, "--working-directory" if term == "alacritty" else "--directory", wdir, "-e", *args_tail]
     else:
-        cmd = ["foot", "-D", wdir, "-e", cmd_bin, "-s", sid]
+        cmd = [term, "-e", *args_tail]
 
-    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(cmd, cwd=wdir, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     emit({"ok": True})
 
 

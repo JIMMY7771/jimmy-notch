@@ -103,7 +103,12 @@ Item {
     }
 
     function handoffToFoot() {
-        Quickshell.execDetached(["foot", "-e", "tmux", "attach", "-t", "jimmy_notch_term"]);
+        Quickshell.execDetached([
+            "sh", "-c",
+            "for t in \"${TERMINAL:-}\" foot kitty alacritty ghostty wezterm konsole gnome-terminal xterm; do "
+            + "[ -n \"$t\" ] && command -v \"$t\" >/dev/null 2>&1 && exec \"$t\" -e tmux attach -t jimmy_notch_term; "
+            + "done"
+        ]);
     }
 
     function computeGrid() {

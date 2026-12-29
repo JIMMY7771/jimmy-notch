@@ -43,7 +43,7 @@ Item {
     signal prevPageRequested()
     signal nextPageRequested()
 
-    readonly property string ramPluginDir: Quickshell.env("HOME") + "/.local/share/caelestia-plugins/ram-cache"
+    readonly property string ramPluginDir: String(Qt.resolvedUrl("../scripts/ram-cache")).replace(/^file:\/\//, "").replace(/\/$/, "")
     readonly property var runningApps: {
         var list = root.rawProcs || [];
         var out = [];
@@ -68,7 +68,7 @@ Item {
         return out;
     }
 
-    readonly property string fallbackIconUrl: "file:///usr/share/icons/Papirus/48x48/apps/application-default-icon.svg"
+    readonly property string fallbackIconUrl: Qt.resolvedUrl("../assets/notifs/check.png")
 
     function appIconUrl(a) {
         if (a && a.iconPath) return "file://" + String(a.iconPath);
@@ -269,17 +269,19 @@ Item {
         property string buf: ""
         command: [
             "python3", "-c",
-            "import json,os,subprocess; d=json.loads(subprocess.check_output(['python3',os.path.expanduser('~/.local/share/caelestia-plugins/ram-cache/apps.py'),'--list'])); dirs=[os.path.expanduser('~/.local/share/icons/hicolor/48x48/apps'),os.path.expanduser('~/.local/share/icons/hicolor/64x64/apps'),os.path.expanduser('~/.local/share/icons/hicolor/128x128/apps'),os.path.expanduser('~/.local/share/icons/hicolor/256x256/apps'),os.path.expanduser('~/.local/share/icons/hicolor/scalable/apps'),'/usr/share/icons/Papirus-Dark/48x48/apps','/usr/share/icons/Papirus/48x48/apps','/usr/share/icons/Papirus/64x64/apps','/usr/share/icons/Papirus/32x32/apps','/usr/share/icons/hicolor/48x48/apps','/usr/share/icons/hicolor/64x64/apps','/usr/share/icons/hicolor/128x128/apps','/usr/share/icons/hicolor/256x256/apps','/usr/share/icons/hicolor/scalable/apps','/usr/share/pixmaps']; fb='/usr/share/icons/Papirus/48x48/apps/application-default-icon.svg';\n"
+            "import json,os,subprocess,sys; apps_py=sys.argv[1]; fb=sys.argv[2]; d=json.loads(subprocess.check_output(['python3',apps_py,'--list'])); dirs=[os.path.expanduser('~/.local/share/icons/hicolor/48x48/apps'),os.path.expanduser('~/.local/share/icons/hicolor/64x64/apps'),os.path.expanduser('~/.local/share/icons/hicolor/128x128/apps'),os.path.expanduser('~/.local/share/icons/hicolor/256x256/apps'),os.path.expanduser('~/.local/share/icons/hicolor/scalable/apps'),'/usr/share/icons/Papirus-Dark/48x48/apps','/usr/share/icons/Papirus/48x48/apps','/usr/share/icons/Papirus/64x64/apps','/usr/share/icons/Papirus/32x32/apps','/usr/share/icons/hicolor/48x48/apps','/usr/share/icons/hicolor/64x64/apps','/usr/share/icons/hicolor/128x128/apps','/usr/share/icons/hicolor/256x256/apps','/usr/share/icons/hicolor/scalable/apps','/usr/share/icons/Adwaita/scalable/apps','/usr/share/icons/breeze/apps/48','/usr/share/pixmaps'];\n"
             + "def f(ic):\n"
-            + "  if not ic: return fb\n"
+            + "  if not ic: return ''\n"
             + "  if ic.startswith('/') and os.path.isfile(ic): return ic\n"
             + "  for dr in dirs:\n"
             + "    for ext in ('.svg','.png','.xpm',''):\n"
             + "      p=os.path.join(dr,ic+ext)\n"
             + "      if os.path.isfile(p): return p\n"
-            + "  return fb\n"
+            + "  return fb if os.path.isfile(fb) else ''\n"
             + "for a in d.get('apps',[]): a['iconPath']=f(a.get('icon',''))\n"
-            + "print(json.dumps(d))"
+            + "print(json.dumps(d))",
+            root.ramPluginDir + "/apps.py",
+            "/usr/share/icons/Papirus/48x48/apps/application-default-icon.svg"
         ]
         stdout: SplitParser { onRead: l => { appsProc.buf += l + "\n"; } }
         onExited: {

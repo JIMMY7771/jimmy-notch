@@ -955,6 +955,7 @@ Item {
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true; mipmap: true; smooth: true
                                     sourceSize: Qt.size(48, 48)
+                                    onStatusChanged: if (status === Image.Error) source = Qt.resolvedUrl("../assets/notifs/bell.png")
                                 }
 
                                 // Tiny platform badge on bottom-right when showing a contact photo
@@ -967,6 +968,7 @@ Item {
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true; mipmap: true; smooth: true
                                     sourceSize: Qt.size(24, 24)
+                                    onStatusChanged: if (status === Image.Error) source = Qt.resolvedUrl("../assets/notifs/bell.png")
                                 }
                             }
                             Column {

@@ -125,7 +125,7 @@ def _hide_spotify_windows() -> int:
             addr = c.get("address")
             if cls == "spotify" and addr and not ws.startswith("special:"):
                 subprocess.run(
-                    ["hyprctl", "eval", f'hl.dispatch(hl.dsp.window.move({{ window = "address:{addr}", workspace = "special:music", follow = false }}))'],
+                    ["hyprctl", "dispatch", "movetoworkspacesilent", f"special:music,address:{addr}"],
                     capture_output=True,
                     timeout=1.5,
                 )
@@ -237,7 +237,7 @@ def _ensure_spotify_launched(uri: str = "") -> bool:
                 pass
     cmd_str = "/usr/bin/spotify --remote-debugging-port=9229" + (f" --uri={uri}" if uri else "")
     r = subprocess.run(
-        ["hyprctl", "eval", f'hl.dispatch(hl.dsp.exec_cmd("{cmd_str}", {{ workspace = "special:music silent" }}))'],
+        ["hyprctl", "dispatch", "exec", f"[workspace special:music silent] {cmd_str}"],
         capture_output=True,
         timeout=2,
     )
@@ -366,7 +366,7 @@ def run_spotify_action(action: str, rest: list[str]) -> str:
             return "Spotify running in background"
         if _hide_spotify_windows() > 0:
             return "Spotify tucked in background"
-        subprocess.run(["hyprctl", "eval", 'hl.dispatch(hl.dsp.workspace.toggle_special("music"))'], capture_output=True, timeout=2)
+        subprocess.run(["hyprctl", "dispatch", "togglespecialworkspace", "music"], capture_output=True, timeout=2)
         return "Toggled Spotify window"
 
     if act == "online":

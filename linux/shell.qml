@@ -18,6 +18,14 @@ import "pages"
 ShellRoot {
     id: root
 
+    readonly property string shellDir: String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "").replace(/\/$/, "")
+
+    // Load bundled fonts automatically so Material Symbols icons and SF Pro typography render cleanly on any Arch PC
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/MaterialSymbolsRounded.ttf") }
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/SFProText-Regular.otf") }
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/SFProDisplay-Regular.otf") }
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/SFProDisplay-Bold.otf") }
+
     property int pageIdx: 0 // 0=Music, 1=Ask, 2=Agents, 3=Calendar, 4=Weather, 5=System, 6=Mirror, 7=Prayer, 8=Social, 9=Monitor, 10=Stocks, 11=Termi-Notch, 12=Hub, 13=AlienFX
     readonly property int pageCount: 14
     property bool askLoaded: false
@@ -60,17 +68,18 @@ ShellRoot {
     function refreshStayAwake() {
         if (!stayAwakeCheckProc.running) stayAwakeCheckProc.running = true;
     }
+    readonly property string keepAwakeScript: root.shellDir + "/scripts/keep-awake"
     function setStayAwake(v) {
         var next = Boolean(v);
         stayAwake = next;
         stayAwakeSetProc.running = false;
-        stayAwakeSetProc.command = [Quickshell.env("HOME") + "/.local/bin/keep-awake", next ? "on" : "off"];
+        stayAwakeSetProc.command = ["bash", root.keepAwakeScript, next ? "on" : "off"];
         stayAwakeSetProc.running = true;
     }
 
     Process {
         id: stayAwakeCheckProc
-        command: [Quickshell.env("HOME") + "/.local/bin/keep-awake", "active"]
+        command: ["bash", root.keepAwakeScript, "active"]
         onExited: code => { root.stayAwake = (code === 0); }
     }
     Process {
@@ -206,12 +215,28 @@ ShellRoot {
         });
     }
 
-    readonly property string helperPath: Quickshell.env("HOME") + "/.config/quickshell/jimmy/helper.py"
+    readonly property string helperPath: root.shellDir + "/helper.py"
     readonly property bool hasPerm: pendingPerm !== null
     readonly property bool hasSocial: socialNotif !== null
     readonly property bool hasCard: hasPerm || hasSocial
     readonly property var permOptions: (pendingPerm && Array.isArray(pendingPerm.options)) ? pendingPerm.options : []
-    readonly property bool hasFullscreen: (Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.toplevels && Hyprland.focusedWorkspace.toplevels.values) ? Hyprland.focusedWorkspace.toplevels.values.some(t => t && t.lastIpcObject && t.lastIpcObject.fullscreen > 1) : false
+    readonly property bool hasFullscreen: {
+        var ws = Hyprland.focusedWorkspace;
+        if (!ws || !ws.toplevels || !ws.toplevels.values) return false;
+        return ws.toplevels.values.some(function(t) {
+            if (!t || !t.lastIpcObject) return false;
+            var obj = t.lastIpcObject;
+            var fs = Number(obj.fullscreen || 0);
+            var fsClient = Number(obj.fullscreenClient || 0);
+            if (fs >= 2 || fsClient >= 2) return true;
+            if (fs >= 1 || fsClient >= 1) {
+                var cls = String(obj["class"] || obj.initialClass || "").toLowerCase();
+                return cls.indexOf("steam_app_") === 0 || cls === "gamescope" || cls.slice(-4) === ".exe";
+            }
+            return false;
+        });
+    }
+    onHasFullscreenChanged: { if (hasFullscreen) closeNotch(); }
     readonly property bool musicPlaying: musicPage.isPlaying
     readonly property bool hasMediaTrack: musicPage.trackTitle.length > 0
     readonly property bool showActiveMediaPill: musicPlaying && hasMediaTrack
@@ -284,10 +309,15 @@ ShellRoot {
         }
         var vol = Math.max(0.01, Math.min(1.0, root.notifVolume / 100.0)).toFixed(2);
         if (wav) {
-            Quickshell.execDetached(["pw-play", "--media-role", "Notification", "--volume", vol, sdir + wav]);
+            Quickshell.execDetached([
+                "sh", "-c",
+                "if [ -f \"$1\" ] && command -v pw-play >/dev/null 2>&1; then exec pw-play --media-role Notification --volume \"$2\" \"$1\"; "
+                + "elif command -v canberra-gtk-play >/dev/null 2>&1; then exec canberra-gtk-play -i complete; fi",
+                "_", sdir + wav, vol
+            ]);
             return;
         }
-        Quickshell.execDetached(["canberra-gtk-play", "-i", "complete"]);
+        Quickshell.execDetached(["sh", "-c", "command -v canberra-gtk-play >/dev/null 2>&1 && exec canberra-gtk-play -i complete"]);
     }
 
     function readPendingPerm() {
@@ -717,6 +747,20 @@ ShellRoot {
                 } else {
                     root.closeNotch();
                 }
+            }
+        }
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            var n = event.name;
+            if (n.endsWith("v2")) return;
+            if (n === "workspace" || n === "moveworkspace" || n === "activespecial" || n === "focusedmon") {
+                Hyprland.refreshWorkspaces();
+                Hyprland.refreshToplevels();
+            } else if (n === "fullscreen" || n === "openwindow" || n === "closewindow" || n === "movewindow" || n === "activewindow" || n === "changefloatingmode") {
+                Hyprland.refreshToplevels();
             }
         }
     }
@@ -1160,6 +1204,8 @@ ShellRoot {
         lastOnBattery = UPower.onBattery;
         lastBatState = UPower.displayDevice.state;
         prefsLoadProc.running = true;
+        Hyprland.refreshWorkspaces();
+        Hyprland.refreshToplevels();
     }
 
     IpcHandler {
@@ -1519,31 +1565,41 @@ ShellRoot {
         onTriggered: briUdevWatcher.running = true
     }
 
+    function _handleSalatBar(raw) {
+        try {
+            var d = JSON.parse(raw || "{}");
+            if (d.playing) {
+                var pName = d.prev || d.next || "Salat";
+                var pTime = d.prevTime || d.nextTime || "";
+                var k1 = "play:" + pName;
+                if (k1 !== root.lastSalatAlertKey) {
+                    root.lastSalatAlertKey = k1;
+                    root.triggerPeek(pName, "It's time to pray", "bedtime", "#ffffff", pTime, -1, false, 310, 58, "prayer");
+                }
+            } else if (d.headsUp && d.headsPrayer) {
+                var k2 = "heads:" + d.headsPrayer + ":" + (d.gregorian || "");
+                if (k2 !== root.lastSalatAlertKey) {
+                    root.lastSalatAlertKey = k2;
+                    root.triggerPeek(d.headsPrayer, d.headsTime || "Soon", "bedtime", "#ffffff", d.nextTime || "", -1, false, 310, 58, "prayer");
+                }
+            }
+        } catch (e) {}
+    }
+
     FileView {
         id: salatBarFile
-        path: Quickshell.env("HOME") + "/.local/share/caelestia-athan/bar.json"
+        path: Quickshell.env("HOME") + "/.local/share/jimmy/athan/bar.json"
         watchChanges: true; blockLoading: true; printErrors: false
         onFileChanged: salatBarFile.reload()
-        onLoaded: {
-            try {
-                var d = JSON.parse(salatBarFile.text() || "{}");
-                if (d.playing) {
-                    var pName = d.prev || d.next || "Salat";
-                    var pTime = d.prevTime || d.nextTime || "";
-                    var k1 = "play:" + pName;
-                    if (k1 !== root.lastSalatAlertKey) {
-                        root.lastSalatAlertKey = k1;
-                        root.triggerPeek(pName, "It's time to pray", "bedtime", "#ffffff", pTime, -1, false, 310, 58, "prayer");
-                    }
-                } else if (d.headsUp && d.headsPrayer) {
-                    var k2 = "heads:" + d.headsPrayer + ":" + (d.gregorian || "");
-                    if (k2 !== root.lastSalatAlertKey) {
-                        root.lastSalatAlertKey = k2;
-                        root.triggerPeek(d.headsPrayer, d.headsTime || "Soon", "bedtime", "#ffffff", d.nextTime || "", -1, false, 310, 58, "prayer");
-                    }
-                }
-            } catch (e) {}
-        }
+        onLoaded: root._handleSalatBar(salatBarFile.text())
+    }
+
+    FileView {
+        id: caelestiaSalatBarFile
+        path: Quickshell.env("HOME") + "/.local/share/caelestia-athan/bar.json"
+        watchChanges: true; blockLoading: true; printErrors: false
+        onFileChanged: caelestiaSalatBarFile.reload()
+        onLoaded: if (!salatBarFile.text()) root._handleSalatBar(caelestiaSalatBarFile.text())
     }
 
     Process { id: permDecideProc
@@ -1652,8 +1708,8 @@ ShellRoot {
         id: win
 
         anchors.top: true
-        implicitWidth: 680
-        implicitHeight: 360
+        implicitWidth: Math.min(680, screen ? screen.width : 680)
+        implicitHeight: Math.min(360, screen ? screen.height : 360)
         color: "transparent"
 
         WlrLayershell.namespace: "jimmy-notch"
@@ -1661,7 +1717,7 @@ ShellRoot {
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
         WlrLayershell.keyboardFocus: root.needsKeyboard ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-        visible: (!root.hasFullscreen || root.expanded || root.peekActive || root.hasCard || root.screenRecording || root.callActive) && !root.askCapturingScreen
+        visible: (!root.hasFullscreen || root.expanded) && !root.askCapturingScreen
 
         mask: Region {
             readonly property real totalMaskW: notchBox.targetW + (root.dualAgentSplit ? 46 : 0)
@@ -2231,7 +2287,7 @@ ShellRoot {
                 Image {
                     Layout.preferredWidth: 20; Layout.preferredHeight: 20
                     Layout.alignment: Qt.AlignVCenter
-                    source: "file://" + Quickshell.env("HOME") + "/.config/quickshell/jimmy/assets/" + (agentActivityRow.isAgyPill ? "antigravity.png" : "opencode.png")
+                    source: Qt.resolvedUrl("assets/" + (agentActivityRow.isAgyPill ? "antigravity.png" : "opencode.png"))
                     sourceSize: Qt.size(80, 80)
                     fillMode: Image.PreserveAspectFit
                     mipmap: true; smooth: true

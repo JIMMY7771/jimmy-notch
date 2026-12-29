@@ -33,12 +33,24 @@ Item {
     readonly property real padTop: floatingMode ? 12 : 0
     readonly property real padBot: 18
 
+    // Fallback obsidian pill if GPU shader fails to compile (e.g. VM / llvmpipe / old driver)
+    Rectangle {
+        anchors.fill: parent
+        visible: notchShader.status === ShaderEffect.Error
+        radius: root.cornerRadius
+        color: "#09090C"
+        border.width: 1
+        border.color: root.dragHover ? "#A875FF" : Qt.rgba(1, 1, 1, 0.14)
+    }
+
     // Real GPU GLSL Fragment Shader: 16x SSAA True-Euclidean C1 Droppy Dynamic Island + Ambient Shadow
     ShaderEffect {
+        id: notchShader
         x: -root.padX
         y: -root.padTop
         width: root.w + root.padX * 2
         height: root.h + root.padTop + root.padBot
+        visible: status !== ShaderEffect.Error
 
         property real totalW: width
         property real totalH: height

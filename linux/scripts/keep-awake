@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Portable Keep Awake / Caffeine mode for Wayland/Linux (systemd-inhibit)
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}"
+CAFFEINE_FILE="$STATE_DIR/hyprland-caffeine"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/jimmy-caffeine.lock"
+
+start_local_caffeine() {
+    mkdir -p "$STATE_DIR"
+    touch "$CAFFEINE_FILE"
+
+    if command -v hypridle >/dev/null 2>&1; then
+        systemctl --user mask hypridle 2>/dev/null || true
+        systemctl --user stop hypridle 2>/dev/null || true
+    fi
+
+    if [[ -f "$LOCK_FILE" ]]; then
+        local old_pid
+        old_pid=$(cat "$LOCK_FILE" 2>/dev/null || true)
+        if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
+            return 0
+        fi
+        rm -f "$LOCK_FILE"
+    fi
+
+    systemd-inhibit --what=idle:handle-lid-switch --who="Jimmy Notch" --why="User enabled keep-awake" --mode=block sleep infinity >/dev/null 2>&1 &
+    echo $! > "$LOCK_FILE"
+}
+
+stop_local_caffeine() {
+    rm -f "$CAFFEINE_FILE"
+
+    if command -v hypridle >/dev/null 2>&1; then
+        systemctl --user unmask hypridle 2>/dev/null || true
+        systemctl --user start hypridle 2>/dev/null || true
+    fi
+
+    if [[ -f "$LOCK_FILE" ]]; then
+        kill "$(cat "$LOCK_FILE" 2>/dev/null)" 2>/dev/null || true
+        rm -f "$LOCK_FILE"
+    fi
+}
+
+enable_caffeine() {
+    start_local_caffeine
+    if pgrep -f 'qs -c caelestia' >/dev/null 2>&1; then
+        qs -c caelestia ipc call idleInhibitor enable >/dev/null 2>&1 || true
+    fi
+    command -v notify-send >/dev/null 2>&1 && notify-send -u low "Keep Awake" "PC will not sleep/suspend/lock" -t 2000 || true
+}
+
+disable_caffeine() {
+    stop_local_caffeine
+    if pgrep -f 'qs -c caelestia' >/dev/null 2>&1; then
+        qs -c caelestia ipc call idleInhibitor disable >/dev/null 2>&1 || true
+    fi
+    command -v notify-send >/dev/null 2>&1 && notify-send -u low "Keep Awake" "Normal sleep/suspend restored" -t 2000 || true
+}
+
+is_caffeine_active() {
+    [[ -f "$CAFFEINE_FILE" ]] && return 0
+    if pgrep -f 'qs -c caelestia' >/dev/null 2>&1; then
+        [[ $(qs -c caelestia ipc call idleInhibitor isEnabled 2>/dev/null) == "true" ]] && return 0
+    fi
+    return 1
+}
+
+case "${1:-toggle}" in
+    on|enable) enable_caffeine ;;
+    off|disable) disable_caffeine ;;
+    toggle) is_caffeine_active && disable_caffeine || enable_caffeine ;;
+    status) is_caffeine_active && echo "ON" || echo "OFF" ;;
+    active|is-active) is_caffeine_active ;;
+    *) echo "Usage: $0 [on|off|toggle|status|active]"; exit 1 ;;
+esac

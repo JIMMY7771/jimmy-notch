@@ -24,7 +24,7 @@ Item {
     Image {
         id: srcImg
         anchors.fill: parent
-        visible: false
+        visible: status === Image.Ready && artShader.status === ShaderEffect.Error
         source: root.source
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
@@ -33,8 +33,9 @@ Item {
     }
 
     ShaderEffect {
+        id: artShader
         anchors.fill: parent
-        visible: srcImg.status === Image.Ready
+        visible: srcImg.status === Image.Ready && status !== ShaderEffect.Error
         property variant source: srcImg
         property real w: width
         property real h: height

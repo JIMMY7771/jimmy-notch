@@ -19,14 +19,19 @@ Item {
     property int gpuTemp: 0
     property int cpuFanRpm: 0
     property int gpuFanRpm: 0
-    property string thermalProfile: "quiet"
+    property string thermalProfile: "balanced"
     property bool boostActive: false
+    property string kbdTitle: "Keyboard RGB"
+    property string kbdDevice: ""
+    property string kbdBackend: "none"
+    property bool kbdHasRgb: true
+    property bool kbdHasBacklight: true
+    property bool kbdHasApp: false
+    property string kbdAppCmd: ""
 
     readonly property string homeDir: Quickshell.env("HOME")
-    readonly property string ctl: homeDir + "/.local/bin/alienfx-ctl"
-    readonly property string centerCli: homeDir + "/.local/bin/aliencenter_cli.py"
-    readonly property string guiBin: homeDir + "/.local/bin/alienware-kbd"
-    readonly property string statePath: homeDir + "/.local/state/alienfx/state.json"
+    readonly property string kbdScript: String(Qt.resolvedUrl("../scripts/kbd_rgb.py")).replace(/^file:\/\//, "")
+    readonly property string statePath: homeDir + "/.local/state/jimmy/kbd-rgb.json"
 
     readonly property var quickModes: [
         { id: "white",     label: "White",   kind: "preset" },
@@ -91,6 +96,22 @@ Item {
                 root.thermalProfile = String(d.control.thermal_profile || "balanced");
                 root.boostActive = Boolean(d.control.boost_active);
             }
+            if (d.keyboard) {
+                root.kbdBackend = String(d.keyboard.backend || "none");
+                root.kbdTitle = String(d.keyboard.title || "Keyboard RGB");
+                root.kbdDevice = String(d.keyboard.device || "");
+                root.kbdHasRgb = Boolean(d.keyboard.has_rgb);
+                root.kbdHasBacklight = Boolean(d.keyboard.has_backlight);
+                root.kbdHasApp = Boolean(d.keyboard.has_app);
+                root.kbdAppCmd = String(d.keyboard.app_cmd || "");
+            }
+            if (d.lighting && !actionProc.running) {
+                root.lightsOn = Boolean(d.lighting.on);
+                root.brightness = Math.max(0, Math.min(100, Number(d.lighting.brightness) || 0));
+                root.preset = String(d.lighting.preset || "custom");
+                root.effect = String(d.lighting.effect || "color");
+                if (d.lighting.tint) root.tint = String(d.lighting.tint);
+            }
         } catch (e) {}
     }
 
@@ -104,14 +125,14 @@ Item {
     function runCtl(args) {
         if (actionProc.running) return;
         root.busy = true;
-        actionProc.command = [root.ctl].concat(args);
+        actionProc.command = ["python3", root.kbdScript].concat(args);
         actionProc.running = true;
     }
 
     function runCenter(args) {
         if (telemetryProc.running) telemetryProc.running = false;
         if (centerAction.running) centerAction.running = false;
-        centerAction.command = ["/usr/bin/python3", root.centerCli].concat(args);
+        centerAction.command = ["python3", root.kbdScript].concat(args);
         centerAction.running = true;
     }
 
@@ -164,9 +185,10 @@ Item {
     }
 
     function openGui() {
+        if (!root.kbdAppCmd) return;
         Quickshell.execDetached([
             "/bin/sh", "-c",
-            "if pgrep -x alienware-kbd >/dev/null; then hyprctl dispatch focuswindow class:aliencenter >/dev/null 2>&1 || true; else exec " + root.guiBin + "; fi"
+            "exec \"$1\"", "_", root.kbdAppCmd
         ]);
     }
 
@@ -207,7 +229,7 @@ Item {
     Process {
         id: telemetryProc
         property string buf: ""
-        command: ["/usr/bin/python3", root.centerCli, "state", "--json"]
+        command: ["python3", root.kbdScript, "state", "--json"]
         stdout: SplitParser { onRead: l => { telemetryProc.buf += l + "\n"; } }
         onExited: root.applyTelemetry(telemetryProc.buf)
     }
@@ -259,7 +281,7 @@ Item {
             }
 
             Text {
-                text: "AlienFX"
+                text: root.kbdTitle
                 color: "#F5F5F7"
                 font.family: "SF Pro Display"
                 font.pixelSize: 13
@@ -269,8 +291,10 @@ Item {
 
             // Clean tabular telemetry readout (elides safely, zero layout jump)
             Text {
-                visible: root.cpuTemp > 0
-                text: "CPU " + root.cpuTemp + "°" + (root.gpuTemp > 0 ? (" · GPU " + root.gpuTemp + "°") : "")
+                visible: root.cpuTemp > 0 || root.kbdBackend === "none"
+                text: root.cpuTemp > 0
+                    ? ("CPU " + root.cpuTemp + "°" + (root.gpuTemp > 0 ? (" · GPU " + root.gpuTemp + "°") : ""))
+                    : root.kbdDevice
                 color: (root.cpuTemp >= 85 || root.gpuTemp >= 85) ? "#FF6961" : Qt.rgba(1, 1, 1, 0.50)
                 font.family: "SF Pro Text"
                 font.pixelSize: 10
@@ -280,10 +304,11 @@ Item {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
             }
-            Item { visible: root.cpuTemp <= 0; Layout.fillWidth: true }
+            Item { visible: root.cpuTemp <= 0 && root.kbdBackend !== "none"; Layout.fillWidth: true }
 
-            // AlienCenter App Pill (fixed width, zero jump)
+            // Hardware RGB App Pill (auto-shown only when detected)
             WaterGlass {
+                visible: root.kbdHasApp
                 Layout.preferredWidth: 54
                 Layout.preferredHeight: 24
                 radius: 12

@@ -22,7 +22,8 @@ Item {
     property bool pickingCity: false
     property real orbPulse: 0.0
 
-    readonly property string athanScript: Quickshell.env("HOME") + "/.local/share/caelestia-athan/athan.py"
+    readonly property string athanScript: String(Qt.resolvedUrl("../scripts/athan.py")).replace(/^file:\/\//, "")
+    property bool athanBootstrapped: false
     readonly property var cities: ["Khouribga", "Agadir", "Casablanca", "Rabat", "Marrakech", "Tanger", "Fes", "Beni Mellal"]
 
     // Droppy OLED Celestial Palette (crisp neon accent per prayer)
@@ -141,6 +142,11 @@ Item {
     onVisibleChanged: {
         if (visible) {
             athanFile.reload();
+            caelestiaAthanFile.reload();
+            if (!athanBootstrapped && root.nextTime === "--:--") {
+                athanBootstrapped = true;
+                root.runAthanCmd(["--once"]);
+            }
             arcCanvas.requestPaint();
         } else {
             root.pickingCity = false;
@@ -150,10 +156,24 @@ Item {
 
     FileView {
         id: athanFile
-        path: Quickshell.env("HOME") + "/.local/share/caelestia-athan/bar.json"
+        path: Quickshell.env("HOME") + "/.local/share/jimmy/athan/bar.json"
         watchChanges: true; blockLoading: true; printErrors: false
         onFileChanged: athanFile.reload()
         onLoaded: root.applyData(athanFile.text())
+        onLoadFailed: {
+            if (!root.athanBootstrapped) {
+                root.athanBootstrapped = true;
+                root.runAthanCmd(["--once"]);
+            }
+        }
+    }
+
+    FileView {
+        id: caelestiaAthanFile
+        path: Quickshell.env("HOME") + "/.local/share/caelestia-athan/bar.json"
+        watchChanges: true; blockLoading: true; printErrors: false
+        onFileChanged: caelestiaAthanFile.reload()
+        onLoaded: if (!athanFile.text()) root.applyData(caelestiaAthanFile.text())
     }
 
     Process {
