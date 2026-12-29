@@ -663,7 +663,7 @@ class NotchBackend(QObject):
             rx = max(0, x)
             ry = max(0, y)
             rw = max(40, w)
-            rh = max(24, h)
+            rh = max(3, h)
             self._window.setMask(QRegion(rx, ry, rw, rh))
             self._pin_topmost(no_activate=not expanded)
         except Exception:

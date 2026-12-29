@@ -2060,7 +2060,7 @@ Window {
             x: notchBox.x + notchBox.width + (root.dualAgentSplit ? 8 : -18)
             y: notchBox.anchors.topMargin
             visible: opacity > 0.01
-            opacity: root.dualAgentSplit ? 1.0 : 0.0
+            opacity: (root.dualAgentSplit && !root.notchRetracted) ? 1.0 : 0.0
             scale: dualMusicMa.pressed ? 0.90 : (dualMusicHov.hovered ? 1.08 : (root.dualAgentSplit ? 1.0 : 0.68))
 
             Behavior on x {
