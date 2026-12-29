@@ -748,15 +748,22 @@ def cmd_ytmusic_play(args):
         lines.append(f"https://music.youtube.com/watch?v={item['vid']}")
     m3u_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
+    mpv_cmd = [
+        "mpv",
+        "--no-video",
+        "--no-terminal",
+        "--idle=no",
+        "--ytdl-format=bestaudio/best",
+    ]
+    if title:
+        mpv_cmd.extend([f"--force-media-title={title}", f"--title={title}"])
+    mpris_so = Path("/usr/lib/mpv-mpris/mpris.so")
+    if mpris_so.is_file() and not Path("/etc/mpv/scripts/mpris.so").exists():
+        mpv_cmd.append(f"--script={mpris_so}")
+    mpv_cmd.append(f"--playlist={m3u_path}")
+
     proc = subprocess.Popen(
-        [
-            "mpv",
-            "--no-video",
-            "--no-terminal",
-            "--idle=no",
-            "--ytdl-format=bestaudio/best",
-            f"--playlist={m3u_path}",
-        ],
+        mpv_cmd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -768,11 +775,25 @@ def cmd_ytmusic_play(args):
 
 def cmd_spotify_search(args):
     q = " ".join(args.query).strip()
-    if not q or not _ensure_spotify_launched():
+    if not q:
         sys.stdout.write('{"tracks":[]}\n')
         return
-    tracks = _spotify_search_cdp(q)
-    sys.stdout.write(json.dumps({"tracks": tracks}, ensure_ascii=False) + "\n")
+    if _ensure_spotify_launched():
+        tracks = _spotify_search_cdp(q)
+        if tracks:
+            sys.stdout.write(json.dumps({"tracks": tracks}, ensure_ascii=False) + "\n")
+            return
+    # Fallback to YouTube Music when Spotify isn't installed or logged in
+    try:
+        tracks = _ytm_search_innertube(q, songs_only=True) or _ytm_search_innertube(q, songs_only=False)
+        for t in tracks:
+            t["source"] = "ytmusic"
+            if t.get("vid") and not t.get("uri"):
+                t["uri"] = t["vid"]
+        _ytm_meta_save(tracks)
+        sys.stdout.write(json.dumps({"tracks": tracks}, ensure_ascii=False) + "\n")
+    except Exception:
+        sys.stdout.write('{"tracks":[]}\n')
 
 
 def cmd_spotify(args):

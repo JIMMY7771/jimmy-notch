@@ -14,7 +14,7 @@ Item {
     property int playerIdx: -1
     property bool lyricsOpen: false
     property bool searchOpen: false
-    property string searchSource: "spotify"
+    property string searchSource: "ytmusic"
     property bool outputOpen: false
     property list<PwNode> _allSinks: []
     property list<PwNode> audioSinks: []
@@ -44,7 +44,7 @@ Item {
     property string _lastMediaArtKey: ""
     property int _flipDir: 1
     property double _lastFlipMs: 0
-    readonly property string helperPath: Quickshell.env("HOME") + "/.config/quickshell/jimmy/helper.py"
+    readonly property string helperPath: String(Qt.resolvedUrl("../helper.py")).replace(/^file:\/\//, "")
 
     function triggerArtFlip(dir) {
         root._flipDir = (dir < 0) ? -1 : 1;
@@ -341,12 +341,14 @@ Item {
     }
 
     function runSpotify(args) {
+        root.playerIdx = -1;
         spotifyProc.running = false;
         spotifyProc.command = ["python3", helperPath, "spotify"].concat(args);
         spotifyProc.running = true;
     }
 
     function playYtMusic(target, title, artist, art) {
+        root.playerIdx = -1;
         spotifyProc.running = false;
         spotifyProc.command = [
             "python3", helperPath, "ytmusic-play", target,
@@ -860,7 +862,7 @@ Item {
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.runSpotify(["online"]) }
                         }
                         Rectangle {
-                            visible: !root.hasSpotify
+                            visible: !root.player
                             height: 18; width: spOpenRow.implicitWidth + 12; radius: 9
                             color: spBtnH.hovered ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
                             border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
@@ -868,10 +870,16 @@ Item {
                             Row {
                                 id: spOpenRow
                                 anchors.centerIn: parent; spacing: 3
-                                Text { text: "play_arrow"; color: "#ffffff"; font.family: "Material Symbols Rounded"; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
-                                Text { text: "Play Spotify"; color: "#ffffff"; font.family: "SF Pro Text"; font.pixelSize: 9; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: "search"; color: "#ffffff"; font.family: "Material Symbols Rounded"; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: "Search Music"; color: "#ffffff"; font.family: "SF Pro Text"; font.pixelSize: 9; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                             }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.runSpotify(["play"]) }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.searchSource = root.hasSpotify ? "spotify" : "ytmusic";
+                                    root.searchOpen = true;
+                                }
+                            }
                         }
                     }
                 }
@@ -1596,8 +1604,17 @@ Item {
                             id: playMa
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (root.player && root.player.canTogglePlaying) root.player.togglePlaying();
-                                else root.runSpotify(["toggle"]);
+                                if (root.player) {
+                                    if (root.player.canTogglePlaying) root.player.togglePlaying();
+                                    else if (root.isPlaying && root.player.canPause) root.player.pause();
+                                    else if (root.player.canPlay) root.player.play();
+                                    else root.runSpotify(["toggle"]);
+                                } else if (root.hasSpotify) {
+                                    root.runSpotify(["toggle"]);
+                                } else {
+                                    root.searchSource = "ytmusic";
+                                    root.searchOpen = true;
+                                }
                             }
                         }
                     }

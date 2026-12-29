@@ -7,7 +7,7 @@ import Quickshell.Io
 Item {
     id: root
 
-    property string city: "Khouribga"
+    property string city: "Detecting..."
     property string hijri: ""
     property string prevName: "Isha"
     property string prevTime: "--:--"
@@ -21,10 +21,11 @@ Item {
     property int preMin: 5
     property bool pickingCity: false
     property real orbPulse: 0.0
+    readonly property bool inputFocused: pickingCity && citySearchIn.activeFocus
 
     readonly property string athanScript: String(Qt.resolvedUrl("../scripts/athan.py")).replace(/^file:\/\//, "")
     property bool athanBootstrapped: false
-    readonly property var cities: ["Khouribga", "Agadir", "Casablanca", "Rabat", "Marrakech", "Tanger", "Fes", "Beni Mellal"]
+    readonly property var cities: ["Casablanca", "Rabat", "Marrakech", "Tanger", "Fes", "Agadir", "Khouribga", "Oujda"]
 
     // Droppy OLED Celestial Palette (crisp neon accent per prayer)
     readonly property color prayerAccent: {
@@ -101,7 +102,8 @@ Item {
     ]
 
     function runAthanCmd(args) {
-        if (athanCmdProc.running) return;
+        if (athanCmdProc.running) athanCmdProc.running = false;
+        athanCmdProc.buf = "";
         athanCmdProc.command = ["python3", root.athanScript].concat(args);
         athanCmdProc.running = true;
     }
@@ -178,7 +180,12 @@ Item {
 
     Process {
         id: athanCmdProc
-        onExited: athanFile.reload()
+        property string buf: ""
+        stdout: SplitParser { onRead: l => { athanCmdProc.buf += l; } }
+        onExited: {
+            if (athanCmdProc.buf.trim().length > 0) root.applyData(athanCmdProc.buf.trim());
+            athanFile.reload();
+        }
     }
 
     Timer {
@@ -231,12 +238,74 @@ Item {
             }
 
             Text {
-                text: "Select City"
+                text: "City"
                 color: "#FFFFFF"
-                font.family: "SF Pro Display"; font.pixelSize: 16; font.weight: Font.Bold
+                font.family: "SF Pro Display"; font.pixelSize: 15; font.weight: Font.Bold
             }
 
-            Item { Layout.fillWidth: true }
+            // Worldwide City Search Input
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 28
+                radius: 14
+                color: "#141418"
+                border.width: 1
+                border.color: citySearchIn.activeFocus ? Qt.rgba(root.prayerAccent.r, root.prayerAccent.g, root.prayerAccent.b, 0.55) : Qt.rgba(1, 1, 1, 0.10)
+
+                TextInput {
+                    id: citySearchIn
+                    anchors.fill: parent
+                    anchors.leftMargin: 11
+                    anchors.rightMargin: 11
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: "#FFFFFF"
+                    font.family: "SF Pro Text"; font.pixelSize: 11
+                    clip: true
+                    selectByMouse: true
+                    Keys.onReturnPressed: {
+                        var q = text.trim();
+                        if (q.length > 0) {
+                            root.city = q;
+                            root.pickingCity = false;
+                            text = "";
+                            root.runAthanCmd(["--set-city", q]);
+                        }
+                    }
+                    Keys.onEscapePressed: root.pickingCity = false
+                    Text {
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        visible: citySearchIn.text.length === 0
+                        text: "Type any city + Enter..."
+                        color: "#6C6C76"
+                        font.family: "SF Pro Text"; font.pixelSize: 11
+                    }
+                }
+            }
+
+            // Auto-detect Location Button
+            Rectangle {
+                width: 30; height: 28; radius: 14
+                color: autoLocMa.pressed ? "#18181B" : (autoLocHov.hovered ? "#2E2E34" : "#202024")
+                border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.08)
+                HoverHandler { id: autoLocHov }
+                Text {
+                    anchors.centerIn: parent
+                    text: "my_location"
+                    font.family: "Material Symbols Rounded"; font.pixelSize: 15
+                    color: autoLocHov.hovered ? root.prayerAccent : "#D4D4DC"
+                }
+                MouseArea {
+                    id: autoLocMa
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.city = "Detecting...";
+                        root.pickingCity = false;
+                        root.runAthanCmd(["--auto-city"]);
+                    }
+                }
+            }
         }
 
         GridLayout {

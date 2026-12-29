@@ -254,11 +254,13 @@ ShellRoot {
     readonly property bool agendaInputFocused: widgetsItem ? Boolean(widgetsItem.agendaInputFocused) : false
     readonly property bool monitorInputFocused: monitorItem ? Boolean(monitorItem.inputFocused) : false
     readonly property bool hubInputFocused: hubItem ? Boolean(hubItem.inputFocused) : false
+    readonly property bool prayerInputFocused: (prayerLoader.item && prayerLoader.item.inputFocused) ? Boolean(prayerLoader.item.inputFocused) : false
     readonly property bool needsKeyboard: expanded || socialReplyOpen
     readonly property bool wantFocusGrab: !dragHover && !askCapturingScreen && (expanded || socialReplyOpen)
 
     readonly property bool hasTextInputFocused: (root.pageIdx === 1 && root.askInputFocused)
         || (root.pageIdx === 0 && musicPage.searchInputFocused)
+        || (root.pageIdx === 7 && root.prayerInputFocused)
         || (root.pageIdx === 8 && root.socialReplyFocused)
         || (root.pageIdx === 9 && root.monitorInputFocused)
         || (root.pageIdx === 11 && root.termiFocused)

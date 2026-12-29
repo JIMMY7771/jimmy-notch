@@ -153,7 +153,11 @@ Item {
 
     // Weather state (real live Open-Meteo WMO data)
     property bool useFahrenheit: false
-    property string weatherCity: "Khouribga"
+    property string weatherCity: ""
+    property string weatherLat: ""
+    property string weatherLon: ""
+    readonly property string athanScript: String(Qt.resolvedUrl("../scripts/athan.py")).replace(/^file:\/\//, "")
+    property bool athanBootstrapped: false
     property int weatherTempC: -999
     property int weatherFeelsC: -999
     property string weatherWind: ""
@@ -299,12 +303,22 @@ Item {
         var now = Date.now();
         if (!force && lastWeatherFetch > 0 && (now - lastWeatherFetch) < 600000) return;
         if (weatherProc.running) return;
+        if (!root.weatherCity && !root.weatherLat) {
+            if (!root.athanBootstrapped) {
+                root.athanBootstrapped = true;
+                athanBootProc.running = true;
+            }
+            return;
+        }
         root.weatherLoading = true;
         weatherProc.command = [
             "python3", "-c",
-            "import json,urllib.request,urllib.parse,datetime; " +
-            "g=json.loads(urllib.request.urlopen('https://geocoding-api.open-meteo.com/v1/search?name='+urllib.parse.quote('" + root.weatherCity + "')+'&count=1',timeout=6).read()); " +
-            "r=(g.get('results') or [{'latitude':32.8811,'longitude':-6.9063}])[0]; " +
+            "import json,sys,urllib.request,urllib.parse,datetime; " +
+            "city,lat,lon = sys.argv[1],sys.argv[2],sys.argv[3]; " +
+            "if lat and lon: r={'latitude':float(lat),'longitude':float(lon)}\n" +
+            "else:\n" +
+            "  g=json.loads(urllib.request.urlopen('https://geocoding-api.open-meteo.com/v1/search?name='+urllib.parse.quote(city or 'Casablanca')+'&count=1',timeout=6).read()); " +
+            "  r=(g.get('results') or [{'latitude':33.5731,'longitude':-7.5898}])[0]\n" +
             "u=f\"https://api.open-meteo.com/v1/forecast?latitude={r['latitude']}&longitude={r['longitude']}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5\"; " +
             "d=json.loads(urllib.request.urlopen(u,timeout=6).read()); " +
             "cur=d['current']; h=d['hourly']; dl=d['daily']; " +
@@ -312,9 +326,21 @@ Item {
             "idx=next((i for i,t in enumerate(h['time']) if t[:13]>=now_s),0); " +
             "slots=[{'lbl':'Now' if k==0 else h['time'][idx+k*2][11:13]+'h','tempC':round(cur['temperature_2m'] if k==0 else h['temperature_2m'][idx+k*2]),'code':int(cur['weather_code'] if k==0 else h['weather_code'][idx+k*2]),'isDay':int(cur['is_day'] if k==0 else h['is_day'][idx+k*2]),'rain':int(h['precipitation_probability'][idx+k*2] or 0)} for k in range(6) if idx+k*2<len(h['time'])]; " +
             "days=[{'day':'Today' if i==0 else datetime.date.fromisoformat(dl['time'][i]).strftime('%a'),'max':round(dl['temperature_2m_max'][i]),'min':round(dl['temperature_2m_min'][i]),'code':int(dl['weather_code'][i]),'rain':int(dl['precipitation_probability_max'][i] or 0)} for i in range(min(5,len(dl['time'])))]; " +
-            "print(json.dumps({'tempC':round(cur['temperature_2m']),'feelsC':round(cur['apparent_temperature']),'hum':str(int(cur['relative_humidity_2m']))+'%','wind':str(round(cur['wind_speed_10m']))+' km/h','code':int(cur['weather_code']),'isDay':int(cur['is_day']),'slots':slots,'days':days}))"
+            "print(json.dumps({'tempC':round(cur['temperature_2m']),'feelsC':round(cur['apparent_temperature']),'hum':str(int(cur['relative_humidity_2m']))+'%','wind':str(round(cur['wind_speed_10m']))+' km/h','code':int(cur['weather_code']),'isDay':int(cur['is_day']),'slots':slots,'days':days}))",
+            root.weatherCity, root.weatherLat, root.weatherLon
         ];
         weatherProc.running = true;
+    }
+
+    Process {
+        id: athanBootProc
+        property string buf: ""
+        command: ["python3", root.athanScript, "--once"]
+        stdout: SplitParser { onRead: l => { athanBootProc.buf += l; } }
+        onExited: {
+            if (athanBootProc.buf.trim().length > 0) root._applyAthanMeta(athanBootProc.buf.trim());
+            metaAthanFile.reload();
+        }
     }
 
     FileView {
@@ -338,10 +364,20 @@ Item {
             if (d.next) root.nextPrayerName = String(d.next);
             if (d.nextTime) root.nextPrayerTime = String(d.nextTime);
             if (d.remaining) root.nextPrayerRem = String(d.remaining);
+            var changed = false;
+            if (d.lat !== undefined && d.lat !== null && String(d.lat) !== root.weatherLat) {
+                root.weatherLat = String(d.lat);
+                changed = true;
+            }
+            if (d.lon !== undefined && d.lon !== null && String(d.lon) !== root.weatherLon) {
+                root.weatherLon = String(d.lon);
+                changed = true;
+            }
             if (d.city && String(d.city) !== root.weatherCity) {
                 root.weatherCity = String(d.city);
-                root.refreshWeather(true);
+                changed = true;
             }
+            if (changed) root.refreshWeather(true);
         } catch (e) {}
     }
 

@@ -70,6 +70,7 @@ if [[ "$SKIP_DEPS" -eq 0 ]] && command -v pacman >/dev/null 2>&1; then
     bubblewrap
     yt-dlp
     mpv
+    mpv-mpris
     tmux
   )
   sudo pacman -S --needed --noconfirm "${PACMAN_PKGS[@]}" || {
@@ -264,6 +265,13 @@ if python3 -c "import PIL, keyring" 2>/dev/null; then
   echo "  [OK] Python dependencies (Pillow, keyring)"
 else
   echo "  [WARN] Missing Python deps -> run: sudo pacman -S python-pillow python-keyring"
+  WARN=1
+fi
+
+if [[ -f /usr/lib/mpv-mpris/mpris.so ]] || [[ -f /etc/mpv/scripts/mpris.so ]]; then
+  echo "  [OK] mpv-mpris plugin present (Music & Adhan MPRIS display)"
+else
+  echo "  [WARN] Missing mpv-mpris -> run: sudo pacman -S mpv-mpris"
   WARN=1
 fi
 
