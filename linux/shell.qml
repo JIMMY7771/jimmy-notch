@@ -121,7 +121,21 @@ ShellRoot {
     property bool expanded: false
     property bool floatingIslandMode: true
     property bool minimalMode: false
+    property bool autoHide: false
+    property bool edgeRevealed: false
     property bool reducedAnimation: false
+    readonly property bool notchRetracted: root.autoHide && !root.edgeRevealed && !root.expanded && !root.peekActive && !root.hasCard && !root.dragHover
+    function setAutoHide(v) {
+        autoHide = Boolean(v);
+        if (!autoHide) {
+            edgeRevealed = false;
+            autoHideTimer.stop();
+        } else {
+            edgeRevealed = true;
+            autoHideTimer.restart();
+        }
+        savePrefs();
+    }
     property bool sleepy: false
     property real gazeX: 0.0
     property real gazeY: 0.25
@@ -648,6 +662,18 @@ ShellRoot {
         if (termiLoader.item) termiLoader.item.blurInput();
         hoverOpenTimer.stop();
         closeTimer.stop();
+        if (root.autoHide) autoHideTimer.restart();
+    }
+
+    Timer {
+        id: autoHideTimer
+        interval: 1200
+        repeat: false
+        onTriggered: {
+            if (root.autoHide && !root.expanded && !notchHover.hovered && !edgeHover.hovered) {
+                root.edgeRevealed = false;
+            }
+        }
     }
 
     Timer {
@@ -1028,6 +1054,7 @@ ShellRoot {
                 notifVolume: root.notifVolume,
                 notifMuted: root.notifMuted,
                 dnd: root.dnd,
+                autoHide: root.autoHide,
                 hoverDelayMs: root.hoverDelayMs
             });
             prefsSaveProc.command = ["python3", root.helperPath, "prefs-set", payload];
@@ -1038,7 +1065,7 @@ ShellRoot {
     Process {
         id: cursorWatchProc
         // Only track cursor while the mascot eyes are actually visible & awake
-        running: !root.expanded && !root.peekActive && !root.hasCard && !root.screenRecording && !root.callActive && !root.showAgentPill && !root.showActiveMediaPill && !root.minimalMode && !root.hasFullscreen && !root.reducedAnimation && !root.sleepy
+        running: !root.expanded && !root.peekActive && !root.hasCard && !root.screenRecording && !root.callActive && !root.showAgentPill && !root.showActiveMediaPill && !root.minimalMode && !root.hasFullscreen && !root.reducedAnimation && !root.sleepy && !root.notchRetracted
         command: ["python3", root.helperPath, "cursor-watch"]
         stdout: SplitParser {
             onRead: line => {
@@ -1194,6 +1221,7 @@ ShellRoot {
                     if (typeof p.notifVolume === "number" && p.notifVolume >= 0 && p.notifVolume <= 100) root.notifVolume = Math.floor(p.notifVolume);
                     if (typeof p.notifMuted === "boolean") root.notifMuted = p.notifMuted;
                     if (typeof p.dnd === "boolean") root.dnd = p.dnd;
+                    if (typeof p.autoHide === "boolean") root.autoHide = p.autoHide;
                     if (typeof p.hoverDelayMs === "number" && p.hoverDelayMs >= 0 && p.hoverDelayMs <= 1200) root.hoverDelayMs = Math.floor(p.hoverDelayMs);
                 }
             } catch (e) {}
@@ -1264,6 +1292,10 @@ ShellRoot {
 
         function toggleFloating(): void {
             root.floatingIslandMode = !root.floatingIslandMode;
+        }
+
+        function toggleAutoHide(): void {
+            root.setAutoHide(!root.autoHide);
         }
 
         function setHoverDelay(ms: int): void {
@@ -1722,11 +1754,47 @@ ShellRoot {
         visible: (!root.hasFullscreen || root.expanded) && !root.askCapturingScreen
 
         mask: Region {
-            readonly property real totalMaskW: notchBox.targetW + (root.dualAgentSplit ? 46 : 0)
+            readonly property real totalMaskW: root.notchRetracted ? 180 : (notchBox.targetW + (root.dualAgentSplit ? 46 : 0))
             x: Math.max(0, Math.round((win.width - totalMaskW) * 0.5))
             y: 0
             width: Math.min(win.width, Math.round(totalMaskW))
-            height: Math.min(win.height, Math.max(11, Math.round(notchBox.targetH) + (root.floatingIslandMode ? 8 : 0)))
+            height: root.notchRetracted
+                ? 3
+                : Math.min(win.height, Math.max(11, Math.round(notchBox.targetH) + (root.floatingIslandMode ? 8 : 0)))
+        }
+
+        // Ultra-thin 3px top-edge hover strip when Auto-Hide is active (clicks below y=3 pass straight through!)
+        Item {
+            id: edgeTrigger
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 180
+            height: 3
+            visible: root.autoHide
+            z: 20
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                width: 96
+                height: 3
+                radius: 1.5
+                visible: root.notchRetracted
+                color: Qt.rgba(1, 1, 1, edgeHover.hovered ? 0.55 : 0.22)
+                Behavior on color { ColorAnimation { duration: 140 } }
+            }
+
+            HoverHandler {
+                id: edgeHover
+                onHoveredChanged: {
+                    if (hovered) {
+                        autoHideTimer.stop();
+                        root.edgeRevealed = true;
+                    } else if (root.autoHide && !root.expanded && !notchHover.hovered) {
+                        autoHideTimer.restart();
+                    }
+                }
+            }
         }
 
         Item {
@@ -1871,7 +1939,9 @@ ShellRoot {
             width: targetW
             height: targetH
             anchors.top: parent.top
-            anchors.topMargin: root.floatingIslandMode ? 8 : 0
+            anchors.topMargin: root.notchRetracted ? -(notchBox.height + 16) : (root.floatingIslandMode ? 8 : 0)
+            opacity: root.notchRetracted ? 0.0 : 1.0
+            Behavior on opacity { enabled: !root.reducedAnimation; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.horizontalCenterOffset: root.dualAgentSplit ? -23 : 0
 
@@ -1915,6 +1985,8 @@ ShellRoot {
                 onHoveredChanged: {
                     if (hovered) {
                         closeTimer.stop();
+                        autoHideTimer.stop();
+                        if (root.autoHide) root.edgeRevealed = true;
                         root.sleepy = false;
                         sleepTimer.restart();
                         // Pause auto-hide while reading a peek instead of expanding & wiping it
@@ -1931,6 +2003,9 @@ ShellRoot {
                         }
                         if (root.expanded && !root.askInputFocused && !root.askRecording && !musicPage.searchOpen && !root.termiFocused && !root.termiRunning && !root.dragHover && !root.hasCard && !root.agendaInputFocused && !root.monitorInputFocused && !root.hubInputFocused) {
                             closeTimer.restart();
+                        }
+                        if (root.autoHide && !root.expanded) {
+                            autoHideTimer.restart();
                         }
                     }
                 }
@@ -3211,7 +3286,7 @@ ShellRoot {
             x: notchBox.x + notchBox.width + (root.dualAgentSplit ? 8 : -18)
             y: notchBox.anchors.topMargin
             visible: opacity > 0.01
-            opacity: root.dualAgentSplit ? 1.0 : 0.0
+            opacity: (root.dualAgentSplit && !root.notchRetracted) ? 1.0 : 0.0
             scale: dualMusicMa.pressed ? 0.90 : (dualMusicHov.hovered ? 1.08 : (root.dualAgentSplit ? 1.0 : 0.68))
 
             Behavior on x {

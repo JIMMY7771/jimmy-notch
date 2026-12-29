@@ -503,14 +503,15 @@ Item {
             RowLayout {
                 anchors.fill: parent
                 visible: root.tab === 0 && root.picker === ""
-                spacing: 8
+                spacing: 6
 
                 Repeater {
                     model: [
                         { key: "wifi", label: "Wi-Fi", hasPicker: true },
                         { key: "bt", label: "Bluetooth", hasPicker: true },
                         { key: "dnd", label: "Focus", hasPicker: false },
-                        { key: "awake", label: "Awake", hasPicker: false }
+                        { key: "awake", label: "Awake", hasPicker: false },
+                        { key: "autohide", label: "Auto-Hide", hasPicker: false }
                     ]
                     delegate: Rectangle {
                         id: tile
@@ -518,15 +519,16 @@ Item {
                         readonly property bool on: modelData.key === "wifi" ? root.wifiOn
                             : (modelData.key === "bt" ? root.btOn
                             : (modelData.key === "dnd" ? (root.shell ? !!root.shell.dnd : false)
-                            : (root.shell ? !!root.shell.stayAwake : false)))
+                            : (modelData.key === "autohide" ? (root.shell ? !!root.shell.autoHide : false)
+                            : (root.shell ? !!root.shell.stayAwake : false))))
                         readonly property string icon: modelData.key === "wifi" ? (on ? "wifi" : "wifi_off")
                             : (modelData.key === "bt" ? (on ? (root.btConnected.length > 0 ? "bluetooth_connected" : "bluetooth") : "bluetooth_disabled")
                             : (modelData.key === "dnd" ? (on ? "do_not_disturb_on" : "do_not_disturb_off")
-                            : (on ? "coffee" : "bedtime")))
+                            : (modelData.key === "autohide" ? (on ? "vertical_align_top" : "visibility")
+                            : (on ? "coffee" : "bedtime"))))
                         readonly property string sub: modelData.key === "wifi" ? (on ? (root.wifiSsid || "On") : "Off")
                             : (modelData.key === "bt" ? root.btSub
-                            : (modelData.key === "dnd" ? (on ? "On" : "Off")
-                            : (on ? "On" : "Off")))
+                            : (on ? "On" : "Off"))
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: 18
@@ -542,6 +544,7 @@ Item {
                                 if (tile.modelData.key === "wifi") root.openWifiPicker();
                                 else if (tile.modelData.key === "bt") root.openBtPicker();
                                 else if (tile.modelData.key === "dnd") { if (root.shell && root.shell.setDnd) root.shell.setDnd(!root.shell.dnd); }
+                                else if (tile.modelData.key === "autohide") { if (root.shell && root.shell.setAutoHide) root.shell.setAutoHide(!root.shell.autoHide); }
                                 else if (root.shell && root.shell.setStayAwake) root.shell.setStayAwake(!root.shell.stayAwake);
                             }
                         }
@@ -580,6 +583,7 @@ Item {
                                         if (tile.modelData.key === "wifi") root.toggleWifi();
                                         else if (tile.modelData.key === "bt") { if (root.btAdapter) root.btAdapter.enabled = !root.btAdapter.enabled; }
                                         else if (tile.modelData.key === "dnd") { if (root.shell && root.shell.setDnd) root.shell.setDnd(!root.shell.dnd); }
+                                        else if (tile.modelData.key === "autohide") { if (root.shell && root.shell.setAutoHide) root.shell.setAutoHide(!root.shell.autoHide); }
                                         else if (root.shell && root.shell.setStayAwake) root.shell.setStayAwake(!root.shell.stayAwake);
                                     }
                                 }

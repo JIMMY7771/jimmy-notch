@@ -63,6 +63,7 @@ PREFS_SCHEMA = {
     "notifVolume": (int, 35, 0, 100),
     "notifMuted": (bool, False),
     "dnd": (bool, False),
+    "autoHide": (bool, False),
     "hoverDelayMs": (int, 240, 0, 1200),
 }
 
