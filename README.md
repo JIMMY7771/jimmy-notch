@@ -80,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 #### One-Line Install (Recommended — Auto-installs Dependencies, Fonts & Service)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JIMMY7771/jimmy-notch/main/linux/install.sh | bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/JIMMY7771/jimmy-notch/main/linux/install.sh)"
 ```
 
 What `install.sh` handles automatically on any Arch Linux PC:

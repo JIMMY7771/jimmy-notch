@@ -755,8 +755,6 @@ def cmd_ytmusic_play(args):
         "--idle=no",
         "--ytdl-format=bestaudio/best",
     ]
-    if title:
-        mpv_cmd.extend([f"--force-media-title={title}", f"--title={title}"])
     mpris_so = Path("/usr/lib/mpv-mpris/mpris.so")
     if mpris_so.is_file() and not Path("/etc/mpv/scripts/mpris.so").exists():
         mpv_cmd.append(f"--script={mpris_so}")

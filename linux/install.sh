@@ -73,9 +73,16 @@ if [[ "$SKIP_DEPS" -eq 0 ]] && command -v pacman >/dev/null 2>&1; then
     mpv-mpris
     tmux
   )
-  sudo pacman -S --needed --noconfirm "${PACMAN_PKGS[@]}" || {
-    echo "  ! pacman step had warnings; continuing..." >&2
-  }
+  if [[ -r /dev/tty ]]; then
+    sudo -v </dev/tty || true
+    sudo pacman -S --needed --noconfirm "${PACMAN_PKGS[@]}" </dev/tty || {
+      echo "  ! pacman step had warnings; continuing..." >&2
+    }
+  else
+    sudo pacman -S --needed --noconfirm "${PACMAN_PKGS[@]}" || {
+      echo "  ! pacman step had warnings; continuing..." >&2
+    }
+  fi
 
   AUR_HELPER=""
   if command -v yay >/dev/null 2>&1; then
@@ -87,14 +94,22 @@ if [[ "$SKIP_DEPS" -eq 0 ]] && command -v pacman >/dev/null 2>&1; then
   if ! command -v qs >/dev/null 2>&1; then
     if [[ -n "$AUR_HELPER" ]]; then
       echo "  -> Installing quickshell-git via $AUR_HELPER..."
-      "$AUR_HELPER" -S --needed --noconfirm quickshell-git || true
+      if [[ -r /dev/tty ]]; then
+        "$AUR_HELPER" -S --needed --noconfirm quickshell-git </dev/tty || true
+      else
+        "$AUR_HELPER" -S --needed --noconfirm quickshell-git || true
+      fi
     else
       echo "  ! 'qs' (Quickshell) not found and no AUR helper (yay/paru) detected."
       echo "    Install it manually: yay -S quickshell-git"
     fi
   fi
   if [[ -n "$AUR_HELPER" ]] && ! fc-list | grep -qi "Material Symbols Rounded"; then
-    "$AUR_HELPER" -S --needed --noconfirm ttf-material-symbols-variable >/dev/null 2>&1 || true
+    if [[ -r /dev/tty ]]; then
+      "$AUR_HELPER" -S --needed --noconfirm ttf-material-symbols-variable </dev/tty >/dev/null 2>&1 || true
+    else
+      "$AUR_HELPER" -S --needed --noconfirm ttf-material-symbols-variable >/dev/null 2>&1 || true
+    fi
   fi
 else
   echo "[1/5] Skipping system package installation."
@@ -214,6 +229,8 @@ EOF
   if systemctl --user daemon-reload 2>/dev/null; then
     systemctl --user enable jimmy.service >/dev/null 2>&1 || true
     if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+      # Stop any manually launched instance so we never get two overlapping notches
+      pkill -f 'qs .*-c jimmy' >/dev/null 2>&1 || true
       systemctl --user restart jimmy.service >/dev/null 2>&1 || true
     fi
   fi
