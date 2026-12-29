@@ -759,10 +759,10 @@ ShellRoot {
             var n = event.name;
             if (n.endsWith("v2")) return;
             if (n === "workspace" || n === "moveworkspace" || n === "activespecial" || n === "focusedmon") {
-                Hyprland.refreshWorkspaces();
-                Hyprland.refreshToplevels();
+                if (typeof Hyprland.refreshWorkspaces === "function") Hyprland.refreshWorkspaces();
+                if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels();
             } else if (n === "fullscreen" || n === "openwindow" || n === "closewindow" || n === "movewindow" || n === "activewindow" || n === "changefloatingmode") {
-                Hyprland.refreshToplevels();
+                if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels();
             }
         }
     }
@@ -1206,8 +1206,8 @@ ShellRoot {
         lastOnBattery = UPower.onBattery;
         lastBatState = UPower.displayDevice.state;
         prefsLoadProc.running = true;
-        Hyprland.refreshWorkspaces();
-        Hyprland.refreshToplevels();
+        if (typeof Hyprland.refreshWorkspaces === "function") Hyprland.refreshWorkspaces();
+        if (typeof Hyprland.refreshToplevels === "function") Hyprland.refreshToplevels();
     }
 
     IpcHandler {

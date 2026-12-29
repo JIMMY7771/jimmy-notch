@@ -29,26 +29,19 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "=== Jimmy Notch — Arch Linux Installer ==="
 
-# 1) Install required Arch packages (Qt6, Multimedia, SVG, Python, Audio/Brightness/Fonts)
+# 1) Install Arch packages safely (never partial-upgrade qt6-base or conflict with Omarchy's iwd/power stack)
 if [[ "$SKIP_DEPS" -eq 0 ]] && command -v pacman >/dev/null 2>&1; then
   echo "[1/5] Installing Arch Linux dependencies..."
-  PACMAN_PKGS=(
+  # Core non-conflicting packages (do NOT force qt6-base/networkmanager/power-profiles-daemon so Omarchy/iwd/Qt ABI stays intact)
+  CORE_PKGS=(
     git
     python
     python-pillow
     python-keyring
-    qt6-base
-    qt6-declarative
     qt6-multimedia
     qt6-multimedia-ffmpeg
     qt6-svg
     qt6-5compat
-    pipewire
-    wireplumber
-    pipewire-pulse
-    networkmanager
-    bluez
-    bluez-utils
     brightnessctl
     playerctl
     wl-clipboard
@@ -60,28 +53,53 @@ if [[ "$SKIP_DEPS" -eq 0 ]] && command -v pacman >/dev/null 2>&1; then
     adwaita-icon-theme
     libcanberra
     libnotify
-    power-profiles-daemon
-    lm_sensors
-    openrgb
+    mpv
+    mpv-mpris
+    yt-dlp
+  )
+  OPTIONAL_PKGS=(
     grim
     slurp
     tesseract
     poppler
     bubblewrap
-    yt-dlp
-    mpv
-    mpv-mpris
     tmux
+    lm_sensors
+    openrgb
   )
-  if [[ -r /dev/tty ]]; then
-    sudo -v </dev/tty || true
-    sudo pacman -S --needed --noconfirm "${PACMAN_PKGS[@]}" </dev/tty || {
-      echo "  ! pacman step had warnings; continuing..." >&2
-    }
+
+  # Only install packages that are NOT already installed (avoids accidental partial Qt6 upgrades on Arch/Omarchy!)
+  MISSING_CORE=()
+  for pkg in "${CORE_PKGS[@]}"; do
+    pacman -Q "$pkg" >/dev/null 2>&1 || MISSING_CORE+=("$pkg")
+  done
+  MISSING_OPT=()
+  for pkg in "${OPTIONAL_PKGS[@]}"; do
+    pacman -Q "$pkg" >/dev/null 2>&1 || MISSING_OPT+=("$pkg")
+  done
+
+  if (( ${#MISSING_CORE[@]} > 0 )) || (( ${#MISSING_OPT[@]} > 0 )); then
+    if [[ -r /dev/tty ]]; then
+      sudo -v </dev/tty || true
+    fi
+    if (( ${#MISSING_CORE[@]} > 0 )); then
+      echo "  -> Installing core packages: ${MISSING_CORE[*]}"
+      if [[ -r /dev/tty ]]; then
+        sudo pacman -S --needed --noconfirm "${MISSING_CORE[@]}" </dev/tty || echo "  ! Some core packages failed; continuing..." >&2
+      else
+        sudo pacman -S --needed --noconfirm "${MISSING_CORE[@]}" || echo "  ! Some core packages failed; continuing..." >&2
+      fi
+    fi
+    if (( ${#MISSING_OPT[@]} > 0 )); then
+      echo "  -> Installing optional packages: ${MISSING_OPT[*]}"
+      if [[ -r /dev/tty ]]; then
+        sudo pacman -S --needed --noconfirm "${MISSING_OPT[@]}" </dev/tty || echo "  ! Some optional packages skipped." >&2
+      else
+        sudo pacman -S --needed --noconfirm "${MISSING_OPT[@]}" || echo "  ! Some optional packages skipped." >&2
+      fi
+    fi
   else
-    sudo pacman -S --needed --noconfirm "${PACMAN_PKGS[@]}" || {
-      echo "  ! pacman step had warnings; continuing..." >&2
-    }
+    echo "  -> All Arch dependencies already installed."
   fi
 
   AUR_HELPER=""
@@ -205,7 +223,7 @@ fi
 # Bootstrap prayer times in background (best effort, safe offline)
 python3 "$DEST/scripts/athan.py" --once >/dev/null 2>&1 &
 
-# 4) Systemd user service
+# 4) Systemd user service (compatible with both uwsm and Omarchy / plain Hyprland)
 if [[ "$NO_SERVICE" -eq 0 ]]; then
   echo "[4/5] Configuring systemd user service (jimmy.service)..."
   QS_BIN="$(command -v qs || echo /usr/bin/qs)"
@@ -213,25 +231,36 @@ if [[ "$NO_SERVICE" -eq 0 ]]; then
   cat > "$SERVICE_DIR/jimmy.service" <<EOF
 [Unit]
 Description=Jimmy Dynamic Notch (Quickshell)
-PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
 Type=simple
 Environment=QML_DISABLE_DISTANCEFIELD=1
 ExecStart=${QS_BIN} -c jimmy -n
-Restart=always
-RestartSec=2
+Restart=on-failure
+RestartSec=3
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=graphical-session.target default.target
 EOF
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    # Import live Wayland/Hyprland session env into systemd --user (critical on Omarchy / non-uwsm!)
+    systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE 2>/dev/null || true
+    command -v dbus-update-activation-environment >/dev/null 2>&1 \
+      && dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE 2>/dev/null || true
+  fi
   if systemctl --user daemon-reload 2>/dev/null; then
     systemctl --user enable jimmy.service >/dev/null 2>&1 || true
     if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
-      # Stop any manually launched instance so we never get two overlapping notches
       pkill -f 'qs .*-c jimmy' >/dev/null 2>&1 || true
       systemctl --user restart jimmy.service >/dev/null 2>&1 || true
+      sleep 2
+      if ! systemctl --user is-active --quiet jimmy.service; then
+        echo "  ! jimmy.service failed to stay running. Recent logs:" >&2
+        journalctl --user -u jimmy.service -n 15 --no-pager >&2 || true
+        echo "  -> Trying direct launch fallback..." >&2
+        nohup "$QS_BIN" -c jimmy -n >/tmp/jimmy-notch.log 2>&1 &
+      fi
     fi
   fi
 else
