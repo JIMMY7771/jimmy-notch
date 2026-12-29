@@ -97,7 +97,23 @@ Window {
     property bool expanded: false
     property bool floatingIslandMode: true
     property bool minimalMode: false
+    property bool autoHide: false
+    property bool edgeRevealed: false
     property bool reducedAnimation: false
+    readonly property bool notchRetracted: root.autoHide && !root.edgeRevealed && !root.expanded && !root.peekActive && !root.hasCard && !root.dragHover
+    onNotchRetractedChanged: Qt.callLater(syncMask)
+    function setAutoHide(v) {
+        autoHide = Boolean(v);
+        if (!autoHide) {
+            edgeRevealed = false;
+            autoHideTimer.stop();
+        } else {
+            edgeRevealed = true;
+            autoHideTimer.restart();
+        }
+        savePrefs();
+        Qt.callLater(syncMask);
+    }
     property bool sleepy: false
     property real gazeX: 0.0
     property real gazeY: 0.25
@@ -206,6 +222,12 @@ Window {
 
     function syncMask() {
         if (typeof backend === "undefined" || !backend) return;
+        if (root.notchRetracted) {
+            var ew = 180;
+            var ex = Math.max(0, Math.round((winContent.width - ew) * 0.5));
+            backend.updateHitRegion(ex, 0, ew, 4, false);
+            return;
+        }
         var padX = 28;
         var padBot = 24;
         var totalW = notchBox.width + (root.dualAgentSplit ? 46 : 0);
@@ -490,7 +512,20 @@ Window {
         if (termiLoader.item) termiLoader.item.blurInput();
         hoverOpenTimer.stop();
         closeTimer.stop();
+        if (root.autoHide) autoHideTimer.restart();
         syncMask();
+    }
+
+    Timer {
+        id: autoHideTimer
+        interval: 1200
+        repeat: false
+        onTriggered: {
+            if (root.autoHide && !root.expanded && !notchHover.hovered && !edgeHover.hovered) {
+                root.edgeRevealed = false;
+                root.syncMask();
+            }
+        }
     }
 
     function toggleExpanded() {
@@ -840,6 +875,7 @@ Window {
                 notifVolume: root.notifVolume,
                 notifMuted: root.notifMuted,
                 dnd: root.dnd,
+                autoHide: root.autoHide,
                 hoverDelayMs: root.hoverDelayMs
             });
             prefsSaveProc.command = ["python3", root.helperPath, "prefs-set", payload];
@@ -874,6 +910,7 @@ Window {
                     if (typeof p.notifVolume === "number" && p.notifVolume >= 0 && p.notifVolume <= 100) root.notifVolume = Math.floor(p.notifVolume);
                     if (typeof p.notifMuted === "boolean") root.notifMuted = p.notifMuted;
                     if (typeof p.dnd === "boolean") root.dnd = p.dnd;
+                    if (typeof p.autoHide === "boolean") root.autoHide = p.autoHide;
                     if (typeof p.hoverDelayMs === "number" && p.hoverDelayMs >= 0 && p.hoverDelayMs <= 1200) root.hoverDelayMs = Math.floor(p.hoverDelayMs);
                 }
             } catch (e) {}
@@ -907,6 +944,40 @@ Window {
     Item {
         id: winContent
         anchors.fill: parent
+
+        Item {
+            id: edgeTrigger
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 180
+            height: 4
+            visible: root.autoHide
+            z: 20
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                width: 96
+                height: 3
+                radius: 1.5
+                visible: root.notchRetracted
+                color: Qt.rgba(1, 1, 1, edgeHover.hovered ? 0.55 : 0.22)
+                Behavior on color { ColorAnimation { duration: 140 } }
+            }
+
+            HoverHandler {
+                id: edgeHover
+                onHoveredChanged: {
+                    if (hovered) {
+                        autoHideTimer.stop();
+                        root.edgeRevealed = true;
+                        root.syncMask();
+                    } else if (root.autoHide && !root.expanded && !notchHover.hovered) {
+                        autoHideTimer.restart();
+                    }
+                }
+            }
+        }
 
         Item {
             id: notchBox
@@ -1050,7 +1121,9 @@ Window {
             width: targetW
             height: targetH
             anchors.top: parent.top
-            anchors.topMargin: root.floatingIslandMode ? 8 : 0
+            anchors.topMargin: root.notchRetracted ? -(notchBox.height + 16) : (root.floatingIslandMode ? 8 : 0)
+            opacity: root.notchRetracted ? 0.0 : 1.0
+            Behavior on opacity { enabled: !root.reducedAnimation; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.horizontalCenterOffset: root.dualAgentSplit ? -23 : 0
 
@@ -1098,6 +1171,8 @@ Window {
                 onHoveredChanged: {
                     if (hovered) {
                         closeTimer.stop();
+                        autoHideTimer.stop();
+                        if (root.autoHide) root.edgeRevealed = true;
                         root.sleepy = false;
                         sleepTimer.restart();
                         if (!root.expanded && root.peekActive) {
@@ -1113,6 +1188,9 @@ Window {
                         }
                         if (root.expanded && !root.askInputFocused && !root.askRecording && !musicPage.searchOpen && !root.termiFocused && !root.termiRunning && !root.dragHover && !root.hasCard && !root.agendaInputFocused && !root.monitorInputFocused && !root.hubInputFocused) {
                             closeTimer.restart();
+                        }
+                        if (root.autoHide && !root.expanded) {
+                            autoHideTimer.restart();
                         }
                     }
                 }

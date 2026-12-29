@@ -235,6 +235,7 @@ After=graphical-session.target
 
 [Service]
 Type=simple
+KillMode=process
 Environment=QML_DISABLE_DISTANCEFIELD=1
 ExecStart=${QS_BIN} -c jimmy -n
 Restart=on-failure
